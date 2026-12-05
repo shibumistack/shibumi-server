@@ -48,7 +48,7 @@ function highlightCode(text: string, language = "text"): string {
     code = code
       .replace(/(^|\s)(#[^\n]*)/gm, (_match, lead, value) => `${lead}${token("comment", value)}`)
       .replace(/(&quot;[^\n]*?&quot;|'[^\n]*?')/g, (value) => token("string", value))
-      .replace(/(^|[;&|]\s*)(bun|shis|shibumi-server|git|curl|cd|systemctl|journalctl|podman|podman-compose|colima|docker|gh|openssl|brew)(?=\s|$)/gm, (_match, lead, value) => `${lead}${token("command", value)}`)
+      .replace(/(^|[;&|]\s*)(bun|shis|shibumi-server|git|curl|cd|systemctl|journalctl|podman|podman-compose|kiri|colima|docker|gh|openssl|brew)(?=\s|$)/gm, (_match, lead, value) => `${lead}${token("command", value)}`)
       .replace(/(^|\s)(--?[a-z][a-z0-9-]*)(?=\s|$)/g, (_match, lead, value) => `${lead}${token("option", value)}`);
   } else if (["yaml", "yml"].includes(language)) {
     code = code

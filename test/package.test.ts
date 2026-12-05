@@ -31,3 +31,10 @@ test("published runtime lock matches Bun lock", async () => {
   expect(await readFile(resolve(root, "runtime-lock.json"), "utf8"))
     .toBe(await readFile(resolve(root, "bun.lock"), "utf8"));
 });
+
+test("README version references match package.json", async () => {
+  const readme = await readFile(resolve(import.meta.dir, "../README.md"), "utf8");
+  expect(readme).toContain(`Version \`${packageJson.version}\``);
+  expect(readme).toContain(`bunx --bun shibumi-server@${packageJson.version} init`);
+  expect(readme).toContain(`/releases/${packageJson.version}`);
+});

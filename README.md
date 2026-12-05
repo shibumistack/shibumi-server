@@ -1,6 +1,6 @@
 # shibumi-server
 
-Deploy apps to a Linux VPS with rootless Podman, Caddy, and systemd.
+Deploy apps to a Linux VPS with rootless Podman, Caddy, and systemd. Requires a Linux host with Bun 1.4+, Git, rootless Podman, Caddy, and a systemd user session, plus a GitHub repository.
 
 > Experimental. Version `0.11.7`; verify new releases against a disposable app before updating a production server.
 
@@ -72,13 +72,13 @@ Start from the local project root:
 curl -fsSL https://shibumistack.dev/install/ship.sh | sh
 ```
 
-Ship connects over confirmed SSH, installs or upgrades `shibumi-server` when needed, enables prebuilt deploys, and registers the app. It uses GitHub CLI to create a repository if you choose that path; webhooks remain optional. Local builds need Docker CLI, Compose, Buildx and a running container engine. On macOS, the setup below uses Colima; on Linux, use Docker Engine. If Docker config names a missing credential helper, Ship offers to remove that reference after saving a mode-`0600` backup.
+Ship connects over confirmed SSH, installs or upgrades `shibumi-server` when needed, enables prebuilt deploys, and registers the app. It uses GitHub CLI to create a repository if you choose that path; webhooks remain optional. Local builds need Docker CLI, Compose, Buildx, and a running container engine (such as Kiri, Colima, OrbStack, or Podman on macOS; Docker Engine on Linux). If Docker config names a missing credential helper, Ship offers to remove that reference after saving a mode-`0600` backup.
 
-Recommended macOS setup:
+Recommended macOS setup with Kiri:
 
 ```bash
-brew install colima docker docker-compose docker-buildx
-colima start
+kiri setup --use
+kiri start
 docker info
 docker compose version
 docker buildx version

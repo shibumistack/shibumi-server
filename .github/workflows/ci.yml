@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun test
+      - run: bun run check
+      - run: bun audit
+      - name: forbid shell-string exec and symlinks in src
+        run: |
+          if grep -rnE 'execSync|spawnSync\("|spawn\("' src/; then
+            echo "shell-string exec found in src/"; exit 1
+          fi
+          if find src -type l | grep .; then
+            echo "symlinks found in src/"; exit 1
+          fi
+      - name: verify packed tarball allowlist
+        run: |
+          npm pack --dry-run --ignore-scripts --json > /tmp/pack.json
+          bun -e '
+            const raw = JSON.parse(await Bun.file("/tmp/pack.json").text());
+            const entry = Array.isArray(raw) ? raw[0] : Object.values(raw)[0];
+            const files = entry.files.map((f) => f.path);
+            const allowed = /^(LICENSE|README\.md|package\.json|runtime-lock\.json|install\.sh|bin\/shis|src\/[a-z0-9-]+\.ts|docs\/.+\.md|examples\/.+)$/;
+            const bad = files.filter((p) => !allowed.test(p) || /(^|\/)(\.env|config\.json|id_rsa|.*\.(pem|key|p12))$/.test(p));
+            if (bad.length) { console.error("unexpected packed files:", bad); process.exit(1); }
+            for (const req of ["bin/shis", "src/cli.ts", "runtime-lock.json", "install.sh"]) {
+              if (!files.includes(req)) { console.error("missing packed file:", req); process.exit(1); }
+            }
+          '
+
+  integration:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: install Podman and podman-compose
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman podman-compose
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: run Podman integration test
+        env:
+          SHIBUMI_INTEGRATION: "1"
+          SHIBUMI_COMPOSE_COMMAND: podman-compose
+        run: bun test test/integration.test.ts

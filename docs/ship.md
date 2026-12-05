@@ -43,11 +43,11 @@ The committed `shibumi-server.json` has the deployment trigger, app ID, reposito
 
 ## Ship
 
-Local prebuilt shipping needs Colima, Docker CLI, Docker Compose, and Buildx. On macOS:
+Local prebuilt shipping needs a Docker-compatible container engine (such as Kiri, Colima, OrbStack, or Podman) with Docker CLI, Docker Compose, and Buildx. On macOS with Kiri:
 
 ```sh
-brew install colima docker docker-compose docker-buildx
-colima start
+kiri setup --use
+kiri start
 docker info
 docker compose version
 docker buildx version

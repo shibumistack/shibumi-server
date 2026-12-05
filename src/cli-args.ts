@@ -23,7 +23,7 @@ export type CliCommand =
   | { name: "image-load"; appId: string; commit: string; archiveBytes: number }
   | { name: "status"; appId: string; commit?: string; json: boolean }
   | { name: "history"; appId: string; json: boolean }
-  | { name: "logs"; appId: string }
+  | { name: "logs"; appId: string; runtime: boolean; follow: boolean; tail: number }
   | { name: "rollback"; appId: string; yes: boolean }
   | { name: "redeploy"; appId: string; commit: string }
   | { name: "env"; action: "set" | "list" | "rm"; appId: string; keys: string[]; json: boolean }
@@ -229,8 +229,34 @@ export function parseCliArgs(argv: string[]): CliCommand {
   }
 
   if (name === "logs") {
-    if (args.length !== 1 || args[0].startsWith("--")) fail("logs requires an app id");
-    return { name, appId: args[0] };
+    const appId = args.shift();
+    if (!appId || appId.startsWith("-")) fail("logs requires an app id");
+    let runtime = false;
+    let follow = false;
+    let tail: number | undefined;
+    while (args.length > 0) {
+      const flag = args.shift()!;
+      if (flag === "--runtime") {
+        if (runtime) fail("duplicate --runtime");
+        runtime = true;
+      } else if (flag === "-f" || flag === "--follow") {
+        if (follow) fail("duplicate --follow");
+        follow = true;
+      } else if (flag === "--tail") {
+        if (tail !== undefined) fail("duplicate --tail");
+        const value = args.shift();
+        if (!value || !/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 2_000) {
+          fail("--tail must be an integer between 1 and 2000");
+        }
+        tail = Number(value);
+      } else {
+        fail(`unknown logs argument: ${flag}`);
+      }
+    }
+    if ((follow || tail !== undefined) && !runtime) {
+      fail("--follow and --tail require --runtime");
+    }
+    return { name, appId, runtime, follow, tail: tail ?? 100 };
   }
 
   if (name === "rollback") {

@@ -253,9 +253,18 @@ try {
       message: `${entry.at}  ${entry.kind}  ${entry.state}  ${entry.commit.slice(0, 12)}${entry.stage ? `  ${entry.stage}` : ""}${entry.durationMs === undefined ? "" : `  ${entry.durationMs}ms`}`,
     })), `${entries.length} recent record${entries.length === 1 ? "" : "s"}`);
   } else if (command.name === "logs") {
-    const value = await new DeploymentLogStore(installationPaths(homedir()).logsDirectory).read(command.appId);
-    if (!value) throw new Error(`No deployment log for ${command.appId}.\n\nNext: run shis list and confirm the app ID, or deploy the app first.`);
-    process.stdout.write(value);
+    if (command.runtime) {
+      requireLinux();
+      const config = await loadConfig(installationPaths(homedir()).config);
+      const app = config.apps[command.appId];
+      if (!app) throw new Error(`Unknown app "${command.appId}".\n\nNext: run shis list to see registered app IDs.`);
+      const { runtimeContainerLogs } = await import("./runtime-logs");
+      await runtimeContainerLogs(app, { follow: command.follow, tail: command.tail });
+    } else {
+      const value = await new DeploymentLogStore(installationPaths(homedir()).logsDirectory).read(command.appId);
+      if (!value) throw new Error(`No deployment log for ${command.appId}.\n\nNext: run shis list and confirm the app ID, or deploy the app first.`);
+      process.stdout.write(value);
+    }
   } else if (command.name === "rollback") {
     requireLinux();
     const { runRollback } = await import("./setup");

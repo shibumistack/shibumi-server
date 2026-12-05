@@ -66,7 +66,7 @@ describe("CLI arguments", () => {
     expect(parseCliArgs(["history", "example-com", "--json"])).toEqual({
       name: "history", appId: "example-com", json: true,
     });
-    expect(parseCliArgs(["logs", "example-com"])).toEqual({ name: "logs", appId: "example-com" });
+    expect(parseCliArgs(["logs", "example-com"])).toEqual({ name: "logs", appId: "example-com", runtime: false, follow: false, tail: 100 });
     expect(parseCliArgs(["rollback", "example-com", "--yes"])).toEqual({
       name: "rollback", appId: "example-com", yes: true,
     });

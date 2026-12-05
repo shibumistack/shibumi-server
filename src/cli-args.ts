@@ -95,7 +95,7 @@ ${heading("APPS")}
 ${heading("OPERATIONS")}
   ${command("shis status <app-id>")} [--commit <sha>] [--json]
   ${command("shis history <app-id>")} [--json]
-  ${command("shis logs <app-id>")}                  Show latest deployment log
+  ${command("shis logs <app-id>")} [--runtime [-f] [--tail <n>]]  Show deploy or runtime log
   ${command("shis rollback <app-id>")} [--yes]
   ${command("shis redeploy <app-id> <full-sha>")}
   ${command("shis env set <app-id>")}                 Set vars from KEY=VALUE lines on stdin

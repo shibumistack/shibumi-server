@@ -78,7 +78,7 @@ Values inject into the app container at the next deploy. See [Environment and se
 ```text
 shis status <app-id> [--commit <full-sha>] [--json]
 shis history <app-id> [--json]
-shis logs <app-id>
+shis logs <app-id> [--runtime [--follow] [--tail <n>]]
 shis rollback <app-id> [--yes]
 shis redeploy <app-id> <full-sha>
 shis image-load <app-id> <full-sha> <bytes>

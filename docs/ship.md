@@ -59,7 +59,7 @@ Then ship from the project root:
 bun ship
 ```
 
-Ship checks the build tools, Git state, and project checks before asking for confirmation. If Docker config names an unavailable credential helper, it offers to remove that stale reference after writing a mode-`0600` backup. Non-interactive runs print manual recovery steps instead.
+Ship checks the build tools, Git state, and project checks before asking for confirmation. In an interactive terminal, if there are uncommitted changes, Ship lists them (skipping `.env*` files with a warning) and offers to stage and commit them before shipping. In non-interactive or `--yes` runs, a dirty tree stops with an error. If Docker config names an unavailable credential helper, it offers to remove that stale reference after writing a mode-`0600` backup. Non-interactive runs print manual recovery steps instead.
 
 Ship creates its build context from committed `HEAD` with `git archive`. Local files, ignored files, credentials, and machine-built `node_modules` stay out. It builds for the server's Linux platform, labels the image with repository, app, commit, Git tree, and platform, then uploads it over SSH. Git push happens only after upload succeeds.
 
@@ -73,10 +73,21 @@ Agents can run `bun ship -y` when the routine confirmation is safe to accept. Cl
 
 ```sh
 bun ship:env set APP_ORIGIN=https://example.com
+bun ship:env set < .env.prod
 bun ship
 ```
 
-Runtime configuration and secrets stay on the server, injected into the container at each deploy. See [Environment and secrets](/docs/app-env).
+Runtime configuration and secrets stay on the server, injected into the container at each deploy. `bun ship:env set` also reads `KEY=VALUE` lines from stdin when no positional arguments are passed. See [Environment and secrets](/docs/app-env).
+
+## Inspect logs
+
+```sh
+bun ship --logs
+bun ship --logs --runtime --tail 100
+bun ship --logs --runtime -f
+```
+
+`bun ship --logs` shows the latest deployment log. Pass `--runtime` to inspect live container stdout/stderr, with optional `--tail <1..2000>` and `-f` / `--follow`.
 
 ## Change setup later
 

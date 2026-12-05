@@ -26,7 +26,7 @@ const SERVER_HOSTNAME = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const SERVER_CLI = "~/.local/bin/shibumi-server";
 const LATEST_SOURCE = "https://shibumistack.dev/ship/latest.ts";
-const CURRENT_SOURCE = "https://shibumistack.dev/ship/v51.ts";
+const CURRENT_SOURCE = "https://shibumistack.dev/ship/v52.ts";
 let sshControlDirectory: string | undefined;
 let sshControlTarget: string | undefined;
 
@@ -101,6 +101,9 @@ interface ShipOptions {
   buildScript?: string;
   spa: boolean;
   noSpa?: boolean;
+  runtime?: boolean;
+  follow?: boolean;
+  tail?: number;
 }
 
 export interface StaticSiteConfig {
@@ -170,6 +173,16 @@ export function parseShipArgs(args: string[]): ShipOptions {
     else if (argument === "--static") parsed.staticSite = true;
     else if (argument === "--spa") parsed.spa = true;
     else if (argument === "--no-spa") parsed.noSpa = true;
+    else if (argument === "--runtime") parsed.runtime = true;
+    else if (argument === "-f" || argument === "--follow") parsed.follow = true;
+    else if (argument === "--tail") {
+      const value = args[index + 1];
+      if (!value || !/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 2_000) {
+        throw new Error("--tail must be an integer between 1 and 2000");
+      }
+      parsed.tail = Number(value);
+      index += 1;
+    }
     else if (argument === "--server" || argument === "--domain" || argument === "--output-dir" || argument === "--build-script") {
       const value = args[index + 1];
       if (!value || value.startsWith("-")) throw new Error(`${argument} requires a value`);
@@ -183,6 +196,8 @@ export function parseShipArgs(args: string[]): ShipOptions {
   if ([parsed.setup, parsed.update, parsed.rollback, parsed.logs, parsed.status, parsed.dev, parsed.webhook].filter(Boolean).length > 1) throw new Error("choose only one ship action");
   if (parsed.rebuild && (parsed.setup || parsed.update || parsed.rollback || parsed.logs || parsed.status || parsed.dev || parsed.webhook)) throw new Error("--rebuild applies only to shipping");
   if (parsed.off && !parsed.webhook) throw new Error("--off requires --webhook");
+  if ((parsed.runtime || parsed.follow || parsed.tail !== undefined) && !parsed.logs) throw new Error("--runtime, --follow, and --tail require --logs");
+  if ((parsed.follow || parsed.tail !== undefined) && !parsed.runtime) throw new Error("--follow and --tail require --runtime");
   if (parsed.interactive && !parsed.setup) throw new Error("--interactive requires --setup");
   if (parsed.publicRepo && !parsed.setup) throw new Error("--public requires --setup");
   if (parsed.interactive && parsed.yes) throw new Error("--interactive and --yes are mutually exclusive");
@@ -1710,7 +1725,55 @@ async function preflight(config: ClientConfig): Promise<number> {
   if (`github:${project.repository}` !== config.repository) throw new Error(`origin does not match ${config.repository}`);
   if (project.branch !== config.branch) throw new Error(`current branch must be ${config.branch}`);
   const status = await git("status", "--short");
-  if (status) throw new Error(`Ship paused: working tree has uncommitted changes.\n\n${status}\n\nNext: commit or stash these changes, then run bun ship.`);
+  if (status) {
+    const canPrompt = !options.yes && !agentRun && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
+    if (!canPrompt) {
+      throw new Error(`Ship paused: working tree has uncommitted changes.\n\n${status}\n\nNext: commit or stash these changes, then run bun ship.`);
+    }
+    const rawPorcelain = (await run(["git", "status", "--porcelain", "-z"])).stdout;
+    const entries = rawPorcelain.split("\0").filter(Boolean);
+    const stageable: string[] = [];
+    const skippedEnv: string[] = [];
+    let hasUntracked = false;
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i];
+      const xy = entry.slice(0, 2);
+      const path = entry.slice(3);
+      if (xy.startsWith("R") || xy.startsWith("C")) i += 1;
+      const base = path.split("/").pop() ?? path;
+      if (/^\.env(?:\.|$)/.test(base) && !/^\.env\.(?:example|sample)$/.test(base)) {
+        skippedEnv.push(path);
+        continue;
+      }
+      if (xy === "??") hasUntracked = true;
+      stageable.push(path);
+    }
+    log.warn(`Working tree has uncommitted changes:\n${status}`);
+    if (skippedEnv.length > 0) {
+      log.warn(`Skipping local env file(s) so secrets are never committed: ${skippedEnv.join(", ")}`);
+    }
+    if (stageable.length === 0) {
+      throw new Error("Only local env files are uncommitted. Add them to .gitignore, then run bun ship.");
+    }
+    const commitNow = await confirm({
+      message: "Commit these changes and ship?",
+      initialValue: !hasUntracked,
+    });
+    if (isCancel(commitNow) || !commitNow) {
+      throw new Error(`Ship paused: working tree has uncommitted changes.\n\nNext: commit or stash these changes, then run bun ship.`);
+    }
+    const message = await text({
+      message: "Commit message",
+      placeholder: "Update app",
+      validate: (value) => (value?.trim() ? undefined : "Enter a commit message"),
+    });
+    if (isCancel(message)) {
+      throw new Error("Ship cancelled.");
+    }
+    await run(["git", "add", "--", ...stageable]);
+    await run(["git", "commit", "-m", message.trim()]);
+    log.success(`Committed ${stageable.length} file${stageable.length === 1 ? "" : "s"}`);
+  }
 
   const progress = spinner();
   progress.start(`Fetching origin/${config.branch}`);
@@ -1826,7 +1889,7 @@ async function dockerGroupAdvice(): Promise<string> {
 }
 
 async function dockerEngineErrorMessage(detail: string): Promise<string> {
-  const next = "\n\nNext: start or restart it, then run docker info. When docker info shows Server details, run bun ship again.\n\nColima: colima restart\nPodman: podman machine restart\nDocker Desktop: open or restart Docker Desktop\n\nHelp: https://shibumistack.dev/docs/ship/troubleshooting#docker-engine";
+  const next = "\n\nNext: start or restart it, then run docker info. When docker info shows Server details, run bun ship again.\n\nKiri: kiri engine restart\nColima: colima restart\nPodman: podman machine restart\nDocker Desktop: open or restart Docker Desktop\n\nHelp: https://shibumistack.dev/docs/ship/troubleshooting#docker-engine";
   if (!Bun.which("docker")) {
     return `Docker CLI is not installed or not on your PATH (${detail || "docker: command not found"}).\n\nNext: install Docker, verify docker info, then run bun ship.\n\nHelp: https://shibumistack.dev/docs/ship/troubleshooting#docker-engine`;
   }
@@ -2058,11 +2121,21 @@ async function showLogs(): Promise<void> {
   try {
     const config = await readConfig();
     if (!config) throw new Error("Shibumi setup is missing.\n\nNext: run bun ship:setup.");
-    const result = await ssh(await projectTarget(config), [
-      "env", "SHIBUMI_SKIP_UPDATE_CHECK=1", SERVER_CLI, "logs", config.appId,
-    ], { allowFailure: true });
-    if (result.exitCode !== 0) throw new Error(result.stderr.trim() || "deployment log is unavailable");
-    process.stdout.write(result.stdout);
+    const remoteArgs = options.runtime
+      ? [
+          "env", "SHIBUMI_SKIP_UPDATE_CHECK=1", SERVER_CLI, "logs", config.appId,
+          "--runtime", "--tail", String(options.tail ?? 100),
+          ...(options.follow ? ["--follow"] : []),
+        ]
+      : ["env", "SHIBUMI_SKIP_UPDATE_CHECK=1", SERVER_CLI, "logs", config.appId];
+    const result = await ssh(await projectTarget(config), remoteArgs, {
+      tty: Boolean(options.runtime && options.follow),
+      allowFailure: true,
+    });
+    if (result.exitCode !== 0) {
+      throw new Error(result.stderr.trim() || (options.runtime ? "runtime logs are unavailable" : "deployment log is unavailable"));
+    }
+    if (!options.follow) process.stdout.write(result.stdout);
   } finally {
     await closeSshControl();
   }
@@ -2140,29 +2213,71 @@ function localTime(date = new Date()): string {
   return [date.getHours(), date.getMinutes(), date.getSeconds()].map((value) => String(value).padStart(2, "0")).join(":");
 }
 
+async function nextFreeLocalPort(start: number): Promise<number | undefined> {
+  for (let candidate = start; candidate <= start + 20; candidate += 1) {
+    if (!await portIsBusy(candidate)) return candidate;
+  }
+  return undefined;
+}
+
 async function runDev(): Promise<void> {
   // Dev must work on a fresh scaffold, before any server exists: without
   // setup, fall back to the Shibumi port convention (registered apps get the
   // first free port above 9000) and skip the Remote row.
   const config = await readConfig();
-  const port = config?.port ?? 9001;
+  let port = config?.port ?? 9001;
   if (await portIsBusy(port)) {
-    const lsof = Bun.which("lsof");
-    const fuser = Bun.which("fuser");
-    if (!lsof && !fuser) throw new Error(`Port ${port} is already in use.\n\nNext: stop that process, then run bun dev again.`);
-    const found = lsof
-      ? await run([lsof, "-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], { allowFailure: true })
-      : await run([fuser!, "-n", "tcp", String(port)], { allowFailure: true });
-    const pids = [...new Set(`${found.stdout} ${found.stderr}`.split(/\s+/).filter((value) => /^\d+$/.test(value)).map(Number))];
-    if (pids.length === 0) throw new Error(`Port ${port} is already in use.\n\nNext: stop that process, then run bun dev again.`);
-    const details = await run(["ps", "-o", "pid=,comm=", "-p", pids.join(",")], { allowFailure: true });
-    log.warn(`Port ${port} is in use${details.stdout.trim() ? `:\n${details.stdout.trim()}` : ""}`);
-    const accepted = await confirm({ message: "Stop it and start this project?", initialValue: false });
-    if (isCancel(accepted) || !accepted) return;
-    for (const pid of pids) process.kill(pid, "SIGTERM");
-    const deadline = Date.now() + 5_000;
-    while (await portIsBusy(port) && Date.now() < deadline) await Bun.sleep(100);
-    if (await portIsBusy(port)) throw new Error(`Port ${port} did not stop.\n\nNext: stop PID ${pids.join(", ")} manually, then run bun dev again.`);
+    const fallback = await nextFreeLocalPort(port + 1);
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      if (fallback !== undefined) {
+        log.info(`Port ${port} is in use; using ${fallback}`);
+        port = fallback;
+      } else {
+        throw new Error(`Port ${port} is already in use.\n\nNext: stop that process, then run bun dev again.`);
+      }
+    } else {
+      const lsof = Bun.which("lsof");
+      const fuser = Bun.which("fuser");
+      const found = lsof
+        ? await run([lsof, "-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], { allowFailure: true })
+        : fuser
+          ? await run([fuser, "-n", "tcp", String(port)], { allowFailure: true })
+          : undefined;
+      const pids = found
+        ? [...new Set(`${found.stdout} ${found.stderr}`.split(/\s+/).filter((value) => /^\d+$/.test(value)).map(Number))]
+        : [];
+      const details = pids.length > 0
+        ? await run(["ps", "-o", "pid=,comm=", "-p", pids.join(",")], { allowFailure: true })
+        : undefined;
+      log.warn(`Port ${port} is in use${details?.stdout.trim() ? `:\n${details.stdout.trim()}` : ""}`);
+      if (fallback !== undefined) {
+        const action = await select({
+          message: `Port ${port} is busy`,
+          options: [
+            { value: "fallback", label: `Use port ${fallback} instead` },
+            ...(pids.length > 0 ? [{ value: "stop", label: `Stop process on ${port} and take it` }] : []),
+            { value: "cancel", label: "Cancel" },
+          ],
+        });
+        if (isCancel(action) || action === "cancel") return;
+        if (action === "fallback") {
+          port = fallback;
+        } else {
+          for (const pid of pids) process.kill(pid, "SIGTERM");
+          const deadline = Date.now() + 5_000;
+          while (await portIsBusy(port) && Date.now() < deadline) await Bun.sleep(100);
+          if (await portIsBusy(port)) throw new Error(`Port ${port} did not stop.\n\nNext: stop PID ${pids.join(", ")} manually, then run bun dev again.`);
+        }
+      } else {
+        if (pids.length === 0) throw new Error(`Port ${port} is already in use.\n\nNext: stop that process, then run bun dev again.`);
+        const accepted = await confirm({ message: "Stop it and start this project?", initialValue: false });
+        if (isCancel(accepted) || !accepted) return;
+        for (const pid of pids) process.kill(pid, "SIGTERM");
+        const deadline = Date.now() + 5_000;
+        while (await portIsBusy(port) && Date.now() < deadline) await Bun.sleep(100);
+        if (await portIsBusy(port)) throw new Error(`Port ${port} did not stop.\n\nNext: stop PID ${pids.join(", ")} manually, then run bun dev again.`);
+      }
+    }
   }
   process.stdout.write(`${formatDevStartup(port, config?.domain, localTime(), supportsTerminalColor())}\n`);
   const child = Bun.spawn([process.execPath, "run", "dev:app"], {
@@ -2424,8 +2539,11 @@ async function runEnv(args: string[]): Promise<void> {
         content = await readFile(join(root, file), "utf8").catch(() => {
           throw new Error(`Cannot read ${file}. Pass a path: bun ship:env import <file>.`);
         });
+      } else if (rest.length === 0 && !process.stdin.isTTY) {
+        content = await new Response(Bun.stdin.stream()).text();
+        if (!content.trim()) throw new Error("stdin is empty; pass KEY=VALUE pairs or pipe a .env file");
       } else {
-        if (rest.length === 0) throw new Error("usage: bun ship:env set KEY=VALUE [KEY=VALUE...]");
+        if (rest.length === 0) throw new Error("usage: bun ship:env set KEY=VALUE [KEY=VALUE...] (or pipe via stdin)");
         for (const pair of rest) {
           if (!/^[A-Z_][A-Z0-9_]*=/.test(pair)) throw new Error(`not KEY=VALUE (KEY must be UPPER_SNAKE): ${pair}`);
         }

@@ -167,12 +167,13 @@ Inspect recent deploys, redeploy an existing commit, or restore the previous ima
 shis history example-com
 shis history example-com --json
 shis logs example-com
+shis logs example-com --runtime -f
 shis redeploy example-com <full-sha>
 shis deployment-mode example-com prebuilt
 shis rollback example-com
 ```
 
-`deployment-mode` switches between local prebuilt images and server builds, adjusts its memory floor, and restarts the service. `enable-prebuilt` remains an alias. `logs` prints the latest mode-`0600` deployment log, bounded to 256 KiB.
+`deployment-mode` switches between local prebuilt images and server builds, adjusts its memory floor, and restarts the service. `enable-prebuilt` remains an alias. `logs` prints the latest mode-`0600` deployment log, bounded to 256 KiB; `--runtime` reads live container stdout/stderr (`-f` follows, `--tail <n>` sets line count).
 
 Rollback restores the previous image kept for up to 12 hours, starts it without building, and checks health. A successful rollback keeps the replaced image for the next rollback. If rollback fails health, Shibumi restores the current image. Normal deploys also record the running image and restore it after failed startup or health.
 

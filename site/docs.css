@@ -16,6 +16,7 @@
 .docs-article-head p { margin:0 0 .85rem; color:var(--orange); font:400 var(--fs-xs)/1 var(--mono); letter-spacing:.14em; text-transform:uppercase; }
 .docs-article-head h1 { margin:0; font:400 clamp(2.8rem,6vw,5.4rem)/.92 var(--serif); letter-spacing:-.05em; }
 .docs-article-head h1 span { color:var(--orange); }
+.docs-article-head h1 .nowrap { color:inherit; white-space:nowrap; }
 .docs-article-head div { max-width:38rem; margin-top:1.3rem; color:var(--muted); font:1.05rem/1.55 var(--serif); }
 .docs-prose { padding-top:2.5rem; color:var(--muted); font-size:1rem; line-height:1.75; }
 .docs-prose>h1:first-child { display:none; }
@@ -66,6 +67,7 @@
 .docs-pager strong { font-size:var(--fs-md); }
 .docs-pager-next { grid-column:2; text-align:right; }
 .docs-page .site-footer { width:min(90rem,calc(100% - 2rem)); }
+@media(max-width:26rem){ .docs-article-head h1 .nowrap { white-space:normal; } }
 @media(max-width:70rem){ .docs-frame { grid-template-columns:13rem minmax(0,48rem); } .docs-outline { display:none; } }
 @media(max-width:48rem){
   .docs-page main { width:min(var(--max),calc(100% - 2rem)); }

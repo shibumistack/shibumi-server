@@ -88,6 +88,12 @@ function pager(index: number): string {
   return `${index ? link(pages[index - 1]!, "prev") : ""}${index < pages.length - 1 ? link(pages[index + 1]!, "next") : ""}`;
 }
 
+// Keep hyphenated product names whole in the display heading; browsers
+// otherwise break after the hyphen and strand the last word on its own line.
+function titleMarkup(title: string): string {
+  return escapeHtml(title).replaceAll("shibumi-server", '<span class="nowrap">shibumi-server</span>');
+}
+
 export async function buildSite(log = true): Promise<void> {
   await rm(output, { recursive: true, force: true });
   await cp("site", output, { recursive: true });
@@ -113,7 +119,7 @@ export async function buildSite(log = true): Promise<void> {
     const markdown = await readFile(page.source, "utf8");
     const path = page.path ? `/docs/${page.path}` : "/docs";
     const values: Record<string, string> = {
-      title: escapeHtml(page.title),
+      title: titleMarkup(page.title),
       description: escapeHtml(page.description),
       section: escapeHtml(page.section),
       path,

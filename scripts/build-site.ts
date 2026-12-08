@@ -121,6 +121,7 @@ export async function buildSite(log = true): Promise<void> {
     const values: Record<string, string> = {
       title: titleMarkup(page.title),
       description: escapeHtml(page.description),
+      section: escapeHtml(page.section),
       path,
       markdown: `/docs/${page.path ? `${page.path}.md` : "index.md"}`,
       sidebar: sidebar(page.path),

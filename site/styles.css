@@ -54,6 +54,10 @@ h1 em { color:var(--orange); font-style:italic; }
 .clack-done small { width:max-content; max-width:100%; margin-top:.12rem; color:var(--muted); font-size:inherit; }
 .clack-info { color:var(--terminal-info); }
 .clack-answer { color:var(--muted); }
+.clack-plan { margin:.35rem 0 0; padding:0; list-style:none; display:grid; gap:.18rem; }
+.clack-plan li { position:relative; padding-left:1rem; }
+.clack-plan li::before { content:"•"; position:absolute; left:.1rem; color:var(--muted); }
+.clack-plan-note { display:block; margin-top:.5rem; color:var(--muted); font-size:inherit; }
 .clack-done a { overflow-wrap:anywhere; text-underline-offset:.18em; }
 .deploy-step { transition:opacity 300ms ease,transform 300ms ease; }
 .terminal.is-animated .deploy-step { opacity:0; transform:translateY(.25rem); }

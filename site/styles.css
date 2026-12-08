@@ -106,9 +106,19 @@ h2 { margin:0; font-size:clamp(1.953rem,3.4vw,2.6rem); font-weight:400; line-hei
 .storage-table .num-total > span:first-child { display:block; }
 .storage-table .size-bar { display:block; width:5.5rem; height:2px; margin:.35rem 0 0 auto; border-radius:999px; background:var(--line); overflow:hidden; position:relative; }
 .storage-table .size-bar::after { content:""; display:block; height:100%; width:var(--bar,0%); margin-left:auto; border-radius:999px; background:var(--orange); }
-.provider-table { color:var(--ink); }
-.provider-table th,.provider-table td { border-bottom:1px solid var(--line); }
-.provider-table th:first-child { min-width:11rem; }
+.provider-content .data-table-wrap { margin-top:1.25rem; }
+.provider-table { width:100%; table-layout:auto; color:var(--muted); }
+.provider-table th,.provider-table td { padding:.95rem .9rem; border-bottom:1px solid var(--line); vertical-align:middle; }
+.provider-table thead th { padding-top:.8rem; padding-bottom:.8rem; background:color-mix(in srgb,var(--faint) 65%,transparent); }
+.provider-table thead th:nth-child(n+3) { text-align:right; }
+.provider-table tbody tr { transition:background-color 140ms ease; }
+.provider-table tbody tr:hover { background:color-mix(in srgb,var(--orange-soft) 38%,transparent); }
+.provider-table tbody tr:last-child th,.provider-table tbody tr:last-child td { border-bottom:0; }
+.provider-table th:first-child { padding-left:0; min-width:11rem; white-space:nowrap; }
+.provider-table th:first-child,.provider-table th:nth-child(2) { width:22%; }
+.provider-table th:nth-child(n+3) { width:14%; }
+.provider-table td:nth-child(n+3) { text-align:right; white-space:nowrap; font:500 var(--fs-sm)/1.35 var(--sans); font-variant-numeric:tabular-nums; }
+.provider-table th:last-child,.provider-table td:last-child { padding-right:0; color:var(--ink); font-weight:600; }
 .clack-done a,.provider-table a,.install p a { opacity:.9; text-decoration-color:color-mix(in srgb,var(--orange) 30%,transparent); text-underline-offset:.18em; transition:opacity 160ms ease,text-decoration-color 160ms ease; }
 .clack-done a:hover,.clack-done a:focus-visible,.provider-table a:hover,.provider-table a:focus-visible,.install p a:hover,.install p a:focus-visible { opacity:1; text-decoration-color:var(--orange); }
 .provider-table small { display:block; margin-top:.2rem; color:var(--muted); font:500 var(--fs-xs)/1.3 var(--sans); }

@@ -78,12 +78,12 @@
         <h2 id="scope-title">A small Linux server will do.</h2>
         <p>Connect over SSH. Caddy handles public traffic while each app listens on loopback. Each app keeps two images on disk—the running release and the previous one for rollback—so disk usage stays predictable.</p>
 
+        <div class="storage-math" aria-label="Image storage summary">
+          <div><strong>2 images</strong><span>current + 1 rollback per app</span></div>
+          <div><strong>12 hours</strong><span>previous image kept on disk</span></div>
+          <div><strong>4 GiB</strong><span>free disk required to deploy</span></div>
+        </div>
         <div class="storage-card">
-          <div class="storage-math" aria-label="Image storage summary">
-            <div><strong>2 images</strong><span>current + 1 rollback per app</span></div>
-            <div><strong>12 hours</strong><span>previous image kept on disk</span></div>
-            <div><strong>4 GiB</strong><span>free disk required to deploy</span></div>
-          </div>
           <div class="data-table-wrap">
             <table class="data-table storage-table">
               <caption>Example image storage by workload</caption>

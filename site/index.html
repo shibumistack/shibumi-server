@@ -78,23 +78,25 @@
         <h2 id="scope-title">A small Linux server will do.</h2>
         <p>Connect over SSH. Caddy handles public traffic while each app listens on loopback. Each app keeps two images on disk—the running release and the previous one for rollback—so disk usage stays predictable.</p>
 
-        <div class="storage-math" aria-label="Image storage summary">
-          <div><strong>2 images</strong><span>current + 1 rollback per app</span></div>
-          <div><strong>12 hours</strong><span>previous image kept on disk</span></div>
-          <div><strong>4 GiB</strong><span>free disk required to deploy</span></div>
+        <div class="storage-card">
+          <div class="storage-math" aria-label="Image storage summary">
+            <div><strong>2 images</strong><span>current + 1 rollback per app</span></div>
+            <div><strong>12 hours</strong><span>previous image kept on disk</span></div>
+            <div><strong>4 GiB</strong><span>free disk required to deploy</span></div>
+          </div>
+          <div class="data-table-wrap">
+            <table class="data-table storage-table">
+              <caption>Example image storage by workload</caption>
+              <thead><tr><th>Workload</th><th class="num">Current</th><th class="num">With rollback</th><th>Image contents</th></tr></thead>
+              <tbody>
+                <tr><th>Static site</th><td class="num">~6.2 MB</td><td class="num num-total"><span>~12.4 MB</span><span class="size-bar" style="--bar:2%" aria-hidden="true"></span></td><td>BusyBox and built site files. About 3 MB compressed.</td></tr>
+                <tr><th>Small Bun service</th><td class="num">~80–150 MB</td><td class="num num-total"><span>~160–300 MB</span><span class="size-bar" style="--bar:43%" aria-hidden="true"></span></td><td>Bun Alpine, production packages, and app source.</td></tr>
+                <tr><th>Full-stack app</th><td class="num">~200–350 MB</td><td class="num num-total"><span>~400–700 MB</span><span class="size-bar" style="--bar:100%" aria-hidden="true"></span></td><td>Runtime, packages, built assets, and migrations.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="fine-print">Estimates assume the current image plus one rollback image of similar size; shared base layers use less. Leave headroom for the OS, logs, databases, uploads, and the 4 GiB deploy floor.</p>
         </div>
-        <div class="data-table-wrap">
-          <table class="data-table storage-table">
-            <caption>Example image storage by workload</caption>
-            <thead><tr><th>Workload</th><th>Current</th><th>With rollback</th><th>Image contents</th></tr></thead>
-            <tbody>
-              <tr><th>Static site</th><td>~6.2 MB</td><td>~12.4 MB</td><td>BusyBox and built site files. About 3 MB compressed.</td></tr>
-              <tr><th>Small Bun service</th><td>~80–150 MB</td><td>~160–300 MB</td><td>Bun Alpine, production packages, and app source.</td></tr>
-              <tr><th>Full-stack app</th><td>~200–350 MB</td><td>~400–700 MB</td><td>Runtime, packages, built assets, and migrations.</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="fine-print">Estimates assume the current image plus one rollback image of similar size; shared base layers use less. Leave headroom for the OS, logs, databases, uploads, and the 4 GiB deploy floor.</p>
 
         <details class="providers">
           <summary><span><svg class="panel-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>Compare starter VPS options</span><small>Prices vary by region, tax, and architecture</small></summary>

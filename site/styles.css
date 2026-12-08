@@ -51,6 +51,7 @@ h1 em { color:var(--orange); font-style:italic; }
 .clack-done .clack-glyph { color:var(--muted); }
 .clack-done > span { display:grid; grid-template-columns:minmax(0,1fr); gap:.08rem; }
 .clack-done strong,.clack-done a { width:max-content; max-width:100%; color:var(--green); font-weight:400; }
+.clack-done small { width:max-content; max-width:100%; margin-top:.12rem; color:var(--muted); font-size:inherit; }
 .clack-info { color:var(--terminal-info); }
 .clack-answer { color:var(--muted); }
 .clack-done a { overflow-wrap:anywhere; text-underline-offset:.18em; }

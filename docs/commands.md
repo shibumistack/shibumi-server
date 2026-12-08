@@ -1,51 +1,55 @@
 # Commands
 
+Reference for the project client (`bun ship*`) and server CLI (`shis`, alias `shibumi-server`).
+
 ## Project client
 
-Run these commands from a connected project:
+Run from a connected project root:
 
 ```text
-bun dev                         Run the app locally on its assigned Shibumi port
-bun ship                        Build, upload, and deploy committed HEAD
-bun ship --rebuild              Ship without Docker layer cache
-bun ship -y                     Accept routine ship confirmations
-bun ship:setup                  Register or reconfigure the project
-bun ship:update                 Review and install the current Ship client
-bun ship:status                 Compare server status with local HEAD
-bun ship:logs                   Read the latest bounded deployment log
-bun ship --rollback             Restore the retained previous image
-bun ship:env set KEY=VALUE ...  Set app environment values on the server
-bun ship:env import [file]      Import a local .env file (default .env.production)
-bun ship:env list               List variable names, never values
-bun ship:env rm KEY ...         Remove variables
+bun dev                                     Run the app locally on its assigned port (9001 before setup)
+bun ship                                    Build, upload, and deploy committed HEAD
+bun ship --rebuild                          Ship without Docker layer cache
+bun ship -y                                 Accept routine confirmations
+bun ship --rollback                         Restore the previous retained image
+bun ship:setup                              Register or refresh project config
+bun ship:update                             Update scripts/ship.ts to the latest reviewed source
+bun ship:status                             Compare server status with local HEAD
+bun ship:logs                               Read the latest bounded deployment log
+bun ship:logs --runtime [--tail <n>] [-f]   Read or stream live container stdout/stderr
+bun ship:webhook [--off]                    Enable or disable GitHub push-to-deploy
+bun ship:env set KEY=VALUE ...              Set app environment values (or pipe KEY=VALUE on stdin)
+bun ship:env import [file]                  Import a local .env file (default .env.production)
+bun ship:env list                           List variable names, never values
+bun ship:env rm KEY ...                     Remove variables
 ```
 
-`bun dev` runs the project's original development command, stored as `dev:app`, with `PORT` and `SHIBUMI_PORT` set to the registered app port.
+`bun dev` runs the original development command (`dev:app`) with `PORT` and `SHIBUMI_PORT` set to the registered app port, falling back to the next free port if busy.
 
 ## Server CLI
 
-Use `shis` on the VPS. `shibumi-server` remains an alias.
+Run `shis` on the Linux host (`shibumi-server` is an alias).
 
 ### Setup
 
 ```text
 shis                              Guided installation
 shis setup                        Guided installation
-shis init                         Install only, for automation
+shis init                         Non-interactive install
 shis update                       Install latest stable release
-shis uninstall [--purge] [--yes]
+shis uninstall [--purge] [--yes]  Remove service (--purge also removes config and secrets)
 ```
 
 ### Apps
 
 ```text
 shis list
-shis add <domain> [--dry-run]
+shis add <domain> [--dry-run] [--yes]
 shis remove <domain|app-id> [--yes]
 shis set-repository <domain|app-id> <repository> [--yes]
 ```
 
-Explicit add needs repository, absolute checkout, and port:
+Non-interactive `shis add`:
 
 ```text
 shis add <domain> \
@@ -61,7 +65,8 @@ shis add <domain> \
   [-- <test-command...>]
 ```
 
-`set-repository` moves the existing checkout to `<checkout>.bak`, clones the new repository in its place, and updates the registration without touching Caddy or re-registering the app. The Compose file path is re-detected in the new repository rather than reused from the old one. `shis add` offers the same move when an existing checkout's Git origin doesn't match the repository being added.
+- `set-repository`: moves the existing checkout to `<checkout>.bak`, clones the new repository, and re-detects `compose.yaml` without touching Caddy.
+- `add`: offers the same move when an existing checkout's Git origin does not match the requested repository.
 
 ### Environment
 
@@ -71,7 +76,7 @@ shis env list <app-id> [--json]   List variable names, never values
 shis env rm <app-id> <KEY...>     Remove variables
 ```
 
-Values inject into the app container at the next deploy. See [Environment and secrets](/docs/app-env).
+Values take effect at the next deploy. See [Environment and secrets](/docs/app-env).
 
 ### Deploys
 
@@ -87,7 +92,7 @@ shis caddy-cutover <app-id>
 shis caddy-refresh <app-id>
 ```
 
-Rollback restores the one previous image kept for up to 12 hours and checks its health without building.
+Rollback restores the previous image kept for up to 12 hours without building and checks health.
 
 ### Client handoff
 
@@ -96,7 +101,8 @@ shis client-config <app-id> [--server-hostname <host>]
 shis webhook-secret <app-id>
 ```
 
-`client-config` prints commit-safe JSON. `webhook-secret` prints secret JSON only for explicit SSH handoff.
+- `client-config`: prints commit-safe JSON for `shibumi-server.json`.
+- `webhook-secret`: prints secret JSON for explicit SSH-to-GitHub handoff.
 
 ### Service commands
 
@@ -105,4 +111,4 @@ shis check --config <path>
 shis serve --config <path>
 ```
 
-systemd runs `serve`. It skips npm update checks.
+`serve` is the systemd entrypoint and skips npm update checks.

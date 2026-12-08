@@ -1,25 +1,24 @@
 # shibumi-server docs
 
-Install `shis` on a Linux server. Connect a project. Ship the image you built on your computer.
+Deploy container images to a Linux VPS or homelab with rootless Podman, Caddy, and systemd.
 
-## Start here
+## How-to guides
 
-1. [Install shibumi-server](/docs/install) on your VPS.
-2. [Connect your project](/docs/ship) from its Git root.
-3. Run `bun ship` to deploy.
+1. [Install shibumi-server](/docs/install) on your Linux host.
+2. [Connect a project](/docs/ship) from its local Git root and deploy with `bun ship`.
+3. [Add an app from the server](/docs/add-app) for server-side setup or automation.
+4. [Environment and secrets](/docs/app-env) for per-app values with `bun ship:env` and `shis env`.
+5. [History and rollback](/docs/history-rollback) to inspect past deploys and restore the previous image.
+6. [Server operations](/docs/operations) for listing, updating, repointing, removing, and uninstalling.
 
-For server-side setup or automation, [register the app with `shis add`](/docs/add-app).
+## Explanation
 
-## Deploy and operate
-
-- [Deployments](/docs/deployments) traces the image from local build through server health check.
-- [History and rollback](/docs/history-rollback) explains deployment records and the 12-hour rollback window.
-- [Environment and secrets](/docs/app-env) covers per-app values with `ship:env` and `shis env`.
-- [Operations](/docs/operations) lists status, update, removal, log, and uninstall commands.
-- [Security model](/docs/security) defines trust boundaries and secret storage.
+- [Deployments](/docs/deployments): client and server pipelines, failure recovery, and resource floors.
+- [Security model](/docs/security): trust boundaries, secret storage, and narrow Caddy privileges.
+- [Architecture](/docs/architecture): request validation, deterministic checkouts, image cleanup, and resource guards.
+- [Prebuilt deployment pilots](/docs/prebuilt-benchmark): August 2026 measurements comparing server builds and prebuilt deploys.
 
 ## Reference
 
 - [Command reference](/docs/commands)
-- [Architecture](/docs/architecture)
 - [Project README](/index.md)

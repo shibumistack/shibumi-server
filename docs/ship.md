@@ -1,49 +1,12 @@
 # Connect a project
 
-Ship adds two tracked files to the project: `scripts/ship.ts` runs deployments, and `shibumi-server.json` stores public app settings.
+This guide shows how to add Ship to a local Git repository, connect it to `shibumi-server`, and deploy with `bun ship`.
 
-## Add Ship to the project
+Ship adds two tracked files to the project: `scripts/ship.ts` runs deployments, and `shibumi-server.json` stores commit-safe app settings.
 
-From the local Git root:
+## Local build requirements
 
-```sh
-curl -fsSL https://shibumistack.dev/install/ship.sh | sh
-```
-
-The installer refuses to run outside a Git root. It never overwrites local edits to `scripts/ship.ts`. Setup can install or upgrade `shibumi-server`, register the app, and configure GitHub through SSH. You do not need to run `shis add` first.
-
-The installer reserves `bun dev` for Ship's local deployment preview. If the project already has a `dev` script, it keeps that command as `bun dev:app`.
-
-If the repository has no tracked Compose file, setup can generate `Dockerfile`, `compose.yaml`, and `.dockerignore` from standard Bun scripts. Review, commit, and push those files. Then run `bun ship:setup` again. Existing files stay untouched.
-
-If setup stops after writing the client files, fix the reported problem and resume with `bun ship:setup`. You do not need to rerun the curl installer.
-
-## Run first setup
-
-```sh
-bun ship:setup
-```
-
-Use the `user@server` target or SSH alias you already use. Password login works. Enter the password once per run, and Ship reuses the temporary SSH connection. To select the target without a text prompt:
-
-```sh
-bun ship:setup --server user@server
-```
-
-SSH targets stay in `~/.config/shibumi/config.json`, or `$XDG_CONFIG_HOME/shibumi/config.json`, with mode `0600`. They are not committed. Projects with one saved server reuse it; projects with several saved servers show a picker. Setup runs `~/.local/bin/shibumi-server` remotely, then writes public settings to `shibumi-server.json`.
-
-Choose **Run bun ship** or **Deploy every GitHub push**.
-
-In direct Ship mode, setup ends with a **Ship now?** confirm. Enter runs the first deploy in the same run; declining prints the command for later.
-
-- **Run bun ship** builds locally, uploads the image, and starts deployment over SSH. If GitHub CLI is signed in, setup disables the matching webhook. Direct shipping still works when `gh` is not signed in.
-- **Deploy every GitHub push** switches the server to build mode, then creates or repairs the webhook and tests delivery. Its secret stays in memory and on the server.
-
-The committed `shibumi-server.json` has the deployment trigger, app ID, repository, branch, webhook URL, service, app port, health path, and server hostname. It has no secrets, checkout paths, SSH users, aliases, or credentials.
-
-## Ship
-
-Local prebuilt shipping needs a Docker-compatible container engine (such as Kiri, Colima, OrbStack, or Podman) with Docker CLI, Docker Compose, and Buildx. On macOS with Kiri:
+Images build on your computer, not on the VPS. Ensure Docker CLI, Docker Compose, and Buildx are connected to a running container engine (Kiri, Colima, OrbStack, or Podman on macOS; Docker Engine on Linux; WSL2 on Windows). On macOS with Kiri:
 
 ```sh
 kiri setup --use
@@ -53,21 +16,55 @@ docker compose version
 docker buildx version
 ```
 
-Then ship from the project root:
+`docker info` must print both `Client` and `Server` sections.
+
+## 1. Add Ship to the project
+
+From the local Git root:
+
+```sh
+curl -fsSL https://shibumistack.dev/install/ship.sh | sh
+```
+
+The installer refuses to run outside a Git root and never overwrites local edits to `scripts/ship.ts`. It moves any existing `dev` script to `dev:app` so `bun dev` runs on the assigned app port (default `9001` before setup, with automatic fallback if busy).
+
+If the repository has no tracked Compose file, setup asks whether you are shipping a Bun server app or a static site (Astro, Vite, Eleventy, Next.js static export, or plain HTML) and generates `Dockerfile`, `compose.yaml`, and `.dockerignore` without touching existing files. Review, commit, and push them, then resume with `bun ship:setup`. (For static sites, `bun create shibumi .` can also auto-detect the build directory.)
+
+## 2. Run setup
+
+```sh
+bun ship:setup
+```
+
+Setup asks for your SSH target (`user@server` or SSH alias) and app domain, shows a plan, and runs all steps on one **Run setup?** confirmation. Pass `--server user@server` to skip the target prompt, or `--interactive` to confirm each step separately.
+
+SSH targets stay in `~/.config/shibumi/config.json` (or `$XDG_CONFIG_HOME/shibumi/config.json`) with mode `0600` and are never committed. `shibumi-server.json` stores only public routing metadata (app ID, repository, branch, trigger, service, port, health path, and server hostname).
+
+Setup ends with **Ship now?**: press Enter to run the first deploy immediately, or decline to ship later.
+
+## 3. Deploy
 
 ```sh
 bun ship
 ```
 
-Ship checks the build tools, Git state, and project checks before asking for confirmation. In an interactive terminal, if there are uncommitted changes, Ship lists them (skipping `.env*` files with a warning) and offers to stage and commit them before shipping. In non-interactive or `--yes` runs, a dirty tree stops with an error. If Docker config names an unavailable credential helper, it offers to remove that stale reference after writing a mode-`0600` backup. Non-interactive runs print manual recovery steps instead.
+Ship checks Docker, Git state, and project checks before deploying:
 
-Ship creates its build context from committed `HEAD` with `git archive`. Local files, ignored files, credentials, and machine-built `node_modules` stay out. It builds for the server's Linux platform, labels the image with repository, app, commit, Git tree, and platform, then uploads it over SSH. Git push happens only after upload succeeds.
+- In an interactive terminal, uncommitted changes (skipping `.env*` files) can be staged and committed in place. Non-interactive and `--yes` runs stop on a dirty tree.
+- Builds committed `HEAD` via `git archive` for the server's Linux platform, labels the image with app ID, repository, commit SHA, Git tree hash, and platform, and uploads it over SSH before pushing Git.
+- Pass `bun ship --rebuild` for `--no-cache`, or `bun ship -y` in agent/CI sessions (checks and clean-tree rules still run).
+- Git submodules are not supported because `git archive` cannot verify their nested tree hash.
 
-In direct mode, Ship asks the server to deploy the exact commit and follows its status. In GitHub mode, it waits for the webhook after a new push. If `HEAD` is already pushed, either mode can redeploy it directly.
+## Optional: enable push-to-deploy
 
-Docker keeps layer cache. Use `bun ship --rebuild` for a no-cache build. Git submodules fail closed because `git archive` cannot prove their nested content.
+By default, deploys run when you run `bun ship` (no GitHub webhook required). To deploy on every push to your configured branch instead:
 
-Agents can run `bun ship -y` when the routine confirmation is safe to accept. Clean-tree checks, project checks, image verification, and failures still run. Missing SSH, GitHub, domain, registration, or cutover prerequisites stop and tell the agent to ask you.
+```sh
+bun ship:webhook        # install webhook and switch to server builds on push
+bun ship:webhook --off  # remove webhook and return to bun ship
+```
+
+The webhook secret travels from the server to GitHub CLI in memory only.
 
 ## Configure app environment
 
@@ -77,43 +74,21 @@ bun ship:env set < .env.prod
 bun ship
 ```
 
-Runtime configuration and secrets stay on the server, injected into the container at each deploy. `bun ship:env set` also reads `KEY=VALUE` lines from stdin when no positional arguments are passed. See [Environment and secrets](/docs/app-env).
+Runtime values and secrets live on the server and take effect on the next deploy. See [Environment and secrets](/docs/app-env).
 
-## Inspect logs
-
-```sh
-bun ship --logs
-bun ship --logs --runtime --tail 100
-bun ship --logs --runtime -f
-```
-
-`bun ship --logs` shows the latest deployment log. Pass `--runtime` to inspect live container stdout/stderr, with optional `--tail <1..2000>` and `-f` / `--follow`.
-
-## Change setup later
+## Inspect logs and status
 
 ```sh
-bun ship:setup
+bun ship:status
+bun ship:logs
+bun ship:logs --runtime --tail 100
+bun ship:logs --runtime -f
 ```
 
-This updates project config or changes the deployment trigger. Automation can choose directly:
+`bun ship:logs` prints the latest deployment log. Pass `--runtime` for live container stdout/stderr (`--tail` accepts 1–2000, default 100; `-f` / `--follow` streams).
 
-```sh
-bun ship:setup --trigger ship
-bun ship:setup --trigger github-push
-```
+## Change setup or update Ship
 
-Change the SSH target with `git config --local shibumi.server user@server`.
-
-## Update the client
-
-Before each deploy, Ship compares the latest client with the fixed version named in `scripts/ship.ts`. When a newer client exists, it offers to use it for that run. After a successful deployment, Ship writes the reviewed client to `scripts/ship.ts` and leaves the change unstaged. `bun ship -y` accepts the update automatically.
-
-Network failures keep the current client. Unknown local edits are never overwritten. Server setup, webhook, SSH target, and `shibumi-server.json` stay unchanged.
-
-If the installer reports that `scripts/ship.ts` contains owned changes, review and merge the immutable client URL printed in the error. The refusal is intentional: Ship will not replace a modified deployment client. Rerun setup after the reviewed client is committed.
-
-Manual update:
-
-```sh
-bun ship:update
-```
+- Rerun `bun ship:setup` to refresh project config while keeping your current deploy trigger.
+- Override the SSH target for one repo with `git config --local shibumi.server user@server`.
+- Before each deploy, Ship compares its latest pointer against the immutable reviewed source named in `scripts/ship.ts` and offers to update (saving after a successful deploy without overwriting local edits). Run `bun ship:update` to update manually.

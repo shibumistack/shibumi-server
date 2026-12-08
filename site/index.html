@@ -44,7 +44,6 @@
   <main id="top">
     <section class="hero">
       <div class="hero-copy">
-        <p class="eyebrow">Self-hosted deploys</p>
         <h1>Ship,<br><em>done.</em></h1>
         <p class="lede">Build on your computer. Run that exact image on your VPS.</p>
         <p class="hero-note">Run the installer on your Linux server. Build and ship from your computer.</p>
@@ -74,7 +73,6 @@
 
     <section class="scope" id="vps" aria-labelledby="scope-title">
       <div class="scope-copy">
-        <p class="scope-label"><strong>VPS deployment only</strong></p>
         <h2 id="scope-title">A small Linux server will do.</h2>
         <p>Connect over SSH. Caddy handles public traffic while each app listens on loopback. Each app keeps two images on disk—the running release and the previous one for rollback—so disk usage stays predictable.</p>
 
@@ -126,7 +124,6 @@
 
     <section class="how" id="how" aria-labelledby="how-title">
       <div class="how-copy">
-        <p class="eyebrow">How it works</p>
         <h2 id="how-title">A deploy, from start to finish.</h2>
         <p>Your computer builds the container image; your VPS only runs it. Locally you need Bun, Git, SSH, and Docker (CLI, Compose, and Buildx).</p>
         <p>On the first run, <code>bun ship</code> asks for your SSH target and domain, checks your Compose service and health path, and shows a setup plan before changing anything. Once confirmed, it registers the app on the server and writes <code>shibumi-server.json</code>.</p>
@@ -208,7 +205,6 @@
 
     <section class="install" id="install" aria-labelledby="install-title">
       <div>
-        <p class="eyebrow">Linux server</p>
         <h2 id="install-title">Install shis*.</h2>
         <p class="shis-note">* shis = shibumi-server.</p>
         <p>Prepare <a href="https://git-scm.com" target="_blank" rel="noreferrer">Git</a>, <a href="https://podman.io" target="_blank" rel="noreferrer">rootless Podman</a>, <a href="https://caddyserver.com" target="_blank" rel="noreferrer">Caddy</a>, and <a href="https://systemd.io" target="_blank" rel="noreferrer">systemd</a> on your Linux server (the installer adds <a href="https://bun.sh" target="_blank" rel="noreferrer">Bun</a> if missing), then run this over SSH. Rerunning it updates <code>shis</code> without touching your settings or secrets.</p>

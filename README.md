@@ -47,7 +47,7 @@ Log in as the deploy user (not root) and run:
 curl -fsSL https://server.shibumistack.dev/install | bash
 ```
 
-The bootstrap installs Bun if missing, verifies host prerequisites, stages the pinned release under `~/.local/share/shibumi-server/releases/<version>`, writes mode-`0600` config and secrets, installs the systemd user service, and places `shis` in `~/.local/bin` (plus a symlink in `/usr/local/bin` so non-interactive SSH sessions find it).
+The bootstrap installs Bun if missing, verifies host prerequisites, stages the pinned release under `~/.local/share/shibumi-server/releases/0.11.7`, writes mode-`0600` config and secrets, installs the systemd user service, and places `shis` in `~/.local/bin` (plus a symlink in `/usr/local/bin` so non-interactive SSH sessions find it).
 
 For unattended setup:
 

@@ -140,7 +140,13 @@ code { padding:.07em .28em; border-radius:.2rem; background:var(--faint); font:.
 .guardrails { margin-bottom:clamp(3.5rem,8vw,6rem); }
 .guardrail-content p { max-width:none; margin:1rem 0 0; line-height:1.7; color:var(--muted); }
 .guardrail-content strong { color:var(--ink); }
-.guardrails h3 { margin:0; font-size:clamp(1.65rem,3vw,2.5rem); font-weight:400; line-height:1.05; letter-spacing:-.04em; }
+.guardrail-content .guardrail-lead { color:var(--ink); font-size:var(--fs-lg); line-height:1.6; }
+.guardrail-content h3 { margin:1.75rem 0 .5rem; font-family:var(--sans); font-size:var(--fs-lg); font-weight:650; line-height:1.25; letter-spacing:-.01em; }
+.guardrail-facts { margin:1rem 0 0; }
+.guardrail-facts div { display:grid; grid-template-columns:7rem minmax(0,1fr); gap:1rem; padding:.7rem 0; border-bottom:1px solid var(--line); }
+.guardrail-facts div:first-child { border-top:1px solid var(--line); }
+.guardrail-facts dt { color:var(--ink); font:650 var(--fs-sm)/1.5 var(--sans); }
+.guardrail-facts dd { margin:0; color:var(--muted); line-height:1.6; }
 .guardrails article > p:last-child { color:var(--muted); }
 .install { display:grid; grid-template-columns:minmax(15rem,.7fr) minmax(0,1.3fr); align-items:start; gap:1.5rem clamp(2rem,5vw,4.5rem); padding:0 0 clamp(3.5rem,8vw,6rem); }
 .install > div:first-child > p:last-child { color:var(--muted); }
@@ -174,6 +180,7 @@ code { padding:.07em .28em; border-radius:.2rem; background:var(--faint); font:.
   .providers summary { display:block; }
   .providers summary small { display:block; margin:.35rem 0 0 1.6rem; }
   .guardrails { grid-template-columns:1fr; }
+  .guardrail-facts div { grid-template-columns:1fr; gap:.15rem; }
   .command-block { display:block; }
   .command-block code { display:block; }
   .command-block button { display:block; margin:.65rem 0 0; }

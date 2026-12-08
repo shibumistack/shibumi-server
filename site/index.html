@@ -169,19 +169,35 @@
       <details class="providers">
         <summary><span><svg class="panel-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>More technical details</span><small>What happens during replacement, and what lives on disk</small></summary>
         <div class="provider-content guardrail-content">
-          <p><strong>No image registry.</strong> <code>bun ship</code> streams the built image directly over SSH—no Docker Hub or GHCR required (builds still pull base images). Upload runs before <code>git push</code>, and the server checks image labels against the exact pushed commit.</p>
-          <p><strong>Server stack.</strong> Rootless Podman runs app containers, systemd runs the deployment service, and Caddy terminates TLS and proxies each domain. App and webhook listeners bind to loopback only; expose only Caddy (80/443) and SSH through the firewall.</p>
-          <p><strong>Cutover sequence.</strong> Failures in steps 1–3 abort before touching the running container; failures in step 4 restore the previous image:</p>
+          <p class="guardrail-lead">The server verifies each deploy before it replaces the running container. It does not build images or run project tests.</p>
+
+          <h3>Cutover sequence</h3>
+          <p>Failures in steps 1–3 abort before the running container is touched. A failure in step 4 restores the previous image.</p>
           <ol class="cutover-steps">
             <li>Free disk and memory floors checked: 4 GiB disk and 512 MiB RAM.</li>
             <li>Image labels verified against the registered repository, branch, and pushed commit.</li>
             <li>Compose config validated.</li>
             <li>Replacement container started and health endpoint verified.</li>
           </ol>
-          <p><strong>Tests and CI.</strong> <code>shibumi-server</code> is a deploy server, not a CI runner. <code>bun ship</code> runs local <code>test</code> and <code>check</code> scripts before uploading a prebuilt image. Webhook <code>build</code> deploys only build and ship; gate them with CI or a <code>RUN bun test</code> step in the Dockerfile build stage.</p>
-          <p><strong>Cutover window.</strong> Caddy retries the loopback upstream for up to 20 seconds during replacement. If startup or recovery takes longer, requests can fail—this is fast replacement, not zero-downtime blue/green.</p>
-          <p><strong>Rollback storage.</strong> Two tags per app: <code>runtime/&lt;app&gt;:current</code> (live) and one rollback tag that survives restarts and expires after 12 hours. <code>bun ship --rollback</code> swaps back without fetching or rebuilding. See <a href="/docs/history-rollback">History and rollback</a>.</p>
-          <p><strong>File locations.</strong> Your SSH target lives locally in <code>~/.config/shibumi/config.json</code> (mode <code>0600</code>, never committed). Webhook secrets and checkout paths stay on the server. Registered app metadata goes in <code>shibumi-server.json</code> alongside your container files—never add secrets.</p>
+
+          <h3>Image transfer</h3>
+          <p><code>bun ship</code> streams the built image directly over SSH. No Docker Hub or GHCR registry is involved (builds still pull base images). Upload runs before <code>git push</code>, and the server checks image labels against the exact pushed commit.</p>
+
+          <h3>Server stack</h3>
+          <p>Rootless Podman runs app containers, systemd runs the deployment service, and Caddy terminates TLS and proxies each domain. App and webhook listeners bind to loopback only; expose only Caddy (80/443) and SSH through the firewall.</p>
+
+          <h3>Rollback storage</h3>
+          <p>Two tags per app: <code>runtime/&lt;app&gt;:current</code> (live) and one rollback tag that survives restarts and expires after 12 hours. <code>bun ship --rollback</code> swaps back without fetching or rebuilding. See <a href="/docs/history-rollback">History and rollback</a>.</p>
+
+          <h3>Cutover window</h3>
+          <p>Caddy retries the loopback upstream for up to 20 seconds during replacement. If startup or recovery takes longer, requests can fail. This is fast replacement, not zero-downtime blue/green.</p>
+
+          <h3>File locations</h3>
+          <dl class="guardrail-facts">
+            <div><dt>Local</dt><dd>Your SSH target in <code>~/.config/shibumi/config.json</code> (mode <code>0600</code>, never committed).</dd></div>
+            <div><dt>Server</dt><dd>Webhook secrets and app checkout paths.</dd></div>
+            <div><dt>Project</dt><dd>Registered app metadata in <code>shibumi-server.json</code> beside your container files. Never add secrets.</dd></div>
+          </dl>
           <pre class="json-block"><code>{
   <span class="syntax-key">"version"</span>: <span class="syntax-number">1</span>,
   <span class="syntax-key">"provider"</span>: <span class="syntax-string">"shibumi-server"</span>,
@@ -199,6 +215,9 @@
   <span class="syntax-key">"cutoverRequired"</span>: <span class="syntax-literal">false</span>,
   <span class="syntax-key">"trigger"</span>: <span class="syntax-string">"ship"</span>
 }</code></pre>
+
+          <h3>Tests and CI</h3>
+          <p><code>shibumi-server</code> is a deploy server, not a CI runner. <code>bun ship</code> runs local <code>test</code> and <code>check</code> scripts before uploading a prebuilt image. Webhook <code>build</code> deploys only build and ship; gate them with CI or a <code>RUN bun test</code> step in the Dockerfile build stage.</p>
         </div>
       </details>
     </section>

@@ -58,7 +58,7 @@ The equivalent explicit option is `--repository github:owner/repository --ref re
 
 You can also set the Compose file, Compose command, service, and health path.
 
-shibumi-server is a deploy server, not a CI runner: webhook-triggered `build` deploys only build and ship. If you want tests gating a deploy beyond what `bun ship` already does, either set up CI (for example GitHub Actions) or run `RUN bun test` in the Dockerfile's `build` stage (where `devDependencies` are available and production volumes are not mounted). `bun ship` (`prebuilt` mode) runs `bun run test` and `bun run check` locally before uploading the image.
+shibumi-server is a deploy server, not a CI runner. A webhook-triggered `build` deploy only builds and ships. To gate a deploy on tests, use CI (for example GitHub Actions), or add `RUN bun test` to the Dockerfile's `build` stage, where `devDependencies` are installed and production volumes are not mounted. `bun ship` (`prebuilt` mode) runs `bun run test` and `bun run check` locally before uploading the image.
 
 ## Running setup again
 

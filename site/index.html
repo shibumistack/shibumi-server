@@ -76,12 +76,12 @@
       <div class="scope-copy">
         <p class="scope-label"><strong>VPS deployment only</strong></p>
         <h2 id="scope-title">A small Linux server will do.</h2>
-        <p>Connect over SSH. Caddy handles public traffic while each app listens on loopback.</p>
+        <p>Connect over SSH. Caddy handles public traffic while each app listens on loopback. Each app keeps two images on disk—the running release and the previous one for rollback—so disk usage stays predictable.</p>
 
         <div class="storage-math" aria-label="Image storage summary">
-          <div><strong>2 images</strong><span>per app by default</span></div>
-          <div><strong>12 hours</strong><span>rollback retention</span></div>
-          <div><strong>4 GiB</strong><span>default free-space floor</span></div>
+          <div><strong>2 images</strong><span>current + 1 rollback per app</span></div>
+          <div><strong>12 hours</strong><span>previous image kept on disk</span></div>
+          <div><strong>4 GiB</strong><span>free disk required to deploy</span></div>
         </div>
         <div class="data-table-wrap">
           <table class="data-table storage-table">
@@ -94,7 +94,7 @@
             </tbody>
           </table>
         </div>
-        <p class="fine-print">Estimates include the current image and one similar rollback image. Shared layers may use less space. Leave room for the operating system, logs, databases, uploads, and the 4 GiB deployment floor.</p>
+        <p class="fine-print">Estimates assume the current image plus one rollback image of similar size; shared base layers use less. Leave headroom for the OS, logs, databases, uploads, and the 4 GiB deploy floor.</p>
 
         <details class="providers">
           <summary><span><svg class="panel-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>Compare starter VPS options</span><small>Prices vary by region, tax, and architecture</small></summary>
@@ -126,10 +126,10 @@
       <div class="how-copy">
         <p class="eyebrow">How it works</p>
         <h2 id="how-title">A deploy, from start to finish.</h2>
-        <p>Commit the app you tested locally, then run <code>bun ship</code> from its root. Your computer needs Bun, Git, SSH, and working Docker CLI, Compose and Buildx tools.</p>
-        <p>First, install shibumi-server on your Linux server and point the app's domain at it. Project setup asks for the SSH target and domain, checks the Compose service and health path, and shows a plan for confirmation. Review and commit any generated deployment files; non-interactive setup can pause there without deploying.</p>
-        <p>On later runs, <code>bun ship</code> runs your configured checks, builds the image locally and uploads it over SSH. The server verifies the image against the pushed commit and validates Compose before replacement. It checks health after starting the new container.</p>
-        <p>To restore the retained previous image, run <code>bun ship --rollback</code>. The default rollback window is 12 hours. It does not restore an earlier database or undo migrations.</p>
+        <p>Your computer builds the container image; your VPS only runs it. Locally you need Bun, Git, SSH, and Docker (CLI, Compose, and Buildx).</p>
+        <p>On the first run, <code>bun ship</code> asks for your SSH target and domain, checks your Compose service and health path, and shows a setup plan before changing anything. Once confirmed, it registers the app on the server and writes <code>shibumi-server.json</code>.</p>
+        <p>On every deploy after that, <code>bun ship</code> runs your local <code>test</code> and <code>check</code> scripts, builds the image, and streams it over SSH. The server verifies the image against the pushed commit, validates Compose, starts the new container, and checks its health endpoint.</p>
+        <p>After a healthy cutover, the previous image stays on disk for 12 hours so <code>bun ship --rollback</code> can swap back without rebuilding. Image rollback does not restore database state or undo migrations.</p>
       </div>
       <div class="terminal terminal-loop" data-setup-cli aria-label="First ship sets itself up, then every ship is one command">
         <div class="terminal-tabs" role="tablist" aria-label="First run or every ship after">
@@ -170,20 +170,19 @@
       <details class="providers">
         <summary><span><svg class="panel-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>More technical details</span><small>What happens during replacement, and what lives on disk</small></summary>
         <div class="provider-content guardrail-content">
-          <p><strong>Before setup.</strong> You need a working SSH login, permission to approve server changes through sudo, and server-side read access to the app's repository. Prepare Git, rootless Podman, a Compose frontend, Caddy and systemd on Linux. The bootstrap installs Bun if it is missing; it does not provision a bare VPS. SSH uses your existing authentication, and sudo handles its own password prompt.</p>
-          <p><strong>No app image registry.</strong> <code>bun ship</code> uploads your built image directly over SSH; you do not need to push it to Docker Hub or GHCR. Builds still pull their base images. Upload happens before Git push, and the server checks image identity against the exact pushed commit.</p>
-          <p><strong>What runs on the server.</strong> Rootless Podman runs app containers, systemd runs the deployment service, and Caddy terminates TLS and proxies each domain. Keep app and deployment listeners on loopback; expose Caddy and SSH through your firewall.</p>
-          <p><strong>The cutover, in order.</strong> Preflight, image and Compose failures stop before replacement. Startup or health failures happen after replacement starts and trigger restoration of the previous image.</p>
+          <p><strong>No image registry.</strong> <code>bun ship</code> streams the built image directly over SSH—no Docker Hub or GHCR required (builds still pull base images). Upload runs before <code>git push</code>, and the server checks image labels against the exact pushed commit.</p>
+          <p><strong>Server stack.</strong> Rootless Podman runs app containers, systemd runs the deployment service, and Caddy terminates TLS and proxies each domain. App and webhook listeners bind to loopback only; expose only Caddy (80/443) and SSH through the firewall.</p>
+          <p><strong>Cutover sequence.</strong> Failures in steps 1–3 abort before touching the running container; failures in step 4 restore the previous image:</p>
           <ol class="cutover-steps">
-            <li>Free disk and memory floors: 4 GiB and 512 MiB.</li>
-            <li>Image labels checked against the registered repository, branch, and pushed commit.</li>
+            <li>Free disk and memory floors checked: 4 GiB disk and 512 MiB RAM.</li>
+            <li>Image labels verified against the registered repository, branch, and pushed commit.</li>
             <li>Compose config validated.</li>
-            <li>The health endpoint has to answer.</li>
+            <li>Replacement container started and health endpoint verified.</li>
           </ol>
-          <p><strong>Tests are not part of deployment.</strong> The server is not a CI runner: a webhook <code>build</code> deploy only builds and ships. Gate that path with CI or a <code>RUN bun test</code> step in the Dockerfile build stage. <code>bun ship</code> runs project tests and type checks locally before uploading a prebuilt image.</p>
-          <p><strong>During replacement.</strong> Caddy retries the loopback upstream for up to 20 seconds. Startup or recovery can take longer, so requests may fail during a deployment. The server attempts to restore the previous image if startup or health checks fail; this is not a zero-downtime guarantee.</p>
-          <p><strong>Rollback mechanics.</strong> Two tags per app: <code>runtime/&lt;app&gt;:current</code> and one rollback that survives service restarts and expires after 12 hours. <code>bun ship --rollback</code> swaps back without fetching or rebuilding anything.</p>
-          <p><strong>What lives where.</strong> Your SSH target sits in <code>~/.config/shibumi/config.json</code>, mode 0600, on your computer. Webhook secrets and server checkout paths stay on the server. Registered app settings go in <code>shibumi-server.json</code> alongside your deployment scripts and container files. Review it before publishing, and never add secrets.</p>
+          <p><strong>Tests and CI.</strong> <code>shibumi-server</code> is a deploy server, not a CI runner. <code>bun ship</code> runs local <code>test</code> and <code>check</code> scripts before uploading a prebuilt image. Webhook <code>build</code> deploys only build and ship; gate them with CI or a <code>RUN bun test</code> step in the Dockerfile build stage.</p>
+          <p><strong>Cutover window.</strong> Caddy retries the loopback upstream for up to 20 seconds during replacement. If startup or recovery takes longer, requests can fail—this is fast replacement, not zero-downtime blue/green.</p>
+          <p><strong>Rollback storage.</strong> Two tags per app: <code>runtime/&lt;app&gt;:current</code> (live) and one rollback tag that survives restarts and expires after 12 hours. <code>bun ship --rollback</code> swaps back without fetching or rebuilding. See <a href="/docs/history-rollback">History and rollback</a>.</p>
+          <p><strong>File locations.</strong> Your SSH target lives locally in <code>~/.config/shibumi/config.json</code> (mode <code>0600</code>, never committed). Webhook secrets and checkout paths stay on the server. Registered app metadata goes in <code>shibumi-server.json</code> alongside your container files—never add secrets.</p>
           <pre class="json-block"><code>{
   <span class="syntax-key">"version"</span>: <span class="syntax-number">1</span>,
   <span class="syntax-key">"provider"</span>: <span class="syntax-string">"shibumi-server"</span>,
@@ -210,13 +209,13 @@
         <p class="eyebrow">Linux server</p>
         <h2 id="install-title">Install shis*.</h2>
         <p class="shis-note">* shis = shibumi-server.</p>
-        <p>You need <a href="https://bun.sh" target="_blank" rel="noreferrer">Bun</a>, <a href="https://git-scm.com" target="_blank" rel="noreferrer">Git</a>, <a href="https://podman.io" target="_blank" rel="noreferrer">rootless Podman</a>, <a href="https://caddyserver.com" target="_blank" rel="noreferrer">Caddy</a>, and <a href="https://systemd.io" target="_blank" rel="noreferrer">systemd</a>. Prepare these tools before setup; the bootstrap installs Bun if it is missing. Run the command on the server over SSH. Updates preserve your settings and secrets.</p>
+        <p>Prepare <a href="https://git-scm.com" target="_blank" rel="noreferrer">Git</a>, <a href="https://podman.io" target="_blank" rel="noreferrer">rootless Podman</a>, <a href="https://caddyserver.com" target="_blank" rel="noreferrer">Caddy</a>, and <a href="https://systemd.io" target="_blank" rel="noreferrer">systemd</a> on your Linux server (the installer adds <a href="https://bun.sh" target="_blank" rel="noreferrer">Bun</a> if missing), then run this over SSH. Rerunning it updates <code>shis</code> without touching your settings or secrets.</p>
       </div>
       <div class="command-block">
         <code><span class="syntax-command">curl</span> <span class="syntax-option">-fsSL</span> https://server.shibumistack.dev/install | <span class="syntax-command">bash</span></code>
         <button type="button" data-copy="curl -fsSL https://server.shibumistack.dev/install | bash" aria-label="Copy install command" title="Copy install command"><svg class="copy-icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><svg class="check-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m20 6-11 11-5-5"/></svg></button>
       </div>
-      <p class="next">Next, connect a project with <a href="https://shibumistack.dev/ship">Shibumi Ship</a>. Server operators can register one directly with <code>shis add example.com</code>.</p>
+      <p class="next">Next, connect a project with <a href="https://shibumistack.dev/ship">Shibumi Ship</a>, or register one directly with <code>shis add example.com</code>. See the <a href="/docs/install">install guide</a> for full prerequisites.</p>
     </section>
   </main>
 

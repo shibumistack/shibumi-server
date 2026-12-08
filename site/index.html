@@ -89,9 +89,9 @@
               <caption>Example image storage by workload</caption>
               <thead><tr><th>Workload</th><th class="num">Current</th><th class="num">With rollback</th><th>Image contents</th></tr></thead>
               <tbody>
-                <tr><th>Static site</th><td class="num">~6.2 MB</td><td class="num num-total"><span>~12.4 MB</span><span class="size-bar" style="--bar:2%" aria-hidden="true"></span></td><td>BusyBox and built site files. About 3 MB compressed.</td></tr>
-                <tr><th>Small Bun service</th><td class="num">~80–150 MB</td><td class="num num-total"><span>~160–300 MB</span><span class="size-bar" style="--bar:43%" aria-hidden="true"></span></td><td>Bun Alpine, production packages, and app source.</td></tr>
-                <tr><th>Full-stack app</th><td class="num">~200–350 MB</td><td class="num num-total"><span>~400–700 MB</span><span class="size-bar" style="--bar:100%" aria-hidden="true"></span></td><td>Runtime, packages, built assets, and migrations.</td></tr>
+                <tr><th>Static site or blog</th><td class="num">~1.5–6 MB</td><td class="num num-total"><span>~3–12 MB</span><span class="size-bar" style="--bar:2%" aria-hidden="true"></span></td><td>BusyBox and built HTML/CSS/JS (static and blog templates).</td></tr>
+                <tr><th>Bun / full-stack app</th><td class="num">~100–150 MB</td><td class="num num-total"><span>~200–300 MB</span><span class="size-bar" style="--bar:43%" aria-hidden="true"></span></td><td>Bun Alpine, bundled server, migrations, and assets (full-stack and SPA templates).</td></tr>
+                <tr><th>Heavier container app</th><td class="num">~200–350 MB</td><td class="num num-total"><span>~400–700 MB</span><span class="size-bar" style="--bar:100%" aria-hidden="true"></span></td><td>Node, Python, or framework apps shipping <code>node_modules</code> or native deps.</td></tr>
               </tbody>
             </table>
           </div>

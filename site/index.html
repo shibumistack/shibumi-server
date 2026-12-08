@@ -171,14 +171,14 @@
           <p><strong>Before setup.</strong> You need a working SSH login, permission to approve server changes through sudo, and server-side read access to the app's repository. Prepare Git, rootless Podman, a Compose frontend, Caddy and systemd on Linux. The bootstrap installs Bun if it is missing; it does not provision a bare VPS. SSH uses your existing authentication, and sudo handles its own password prompt.</p>
           <p><strong>No app image registry.</strong> <code>bun ship</code> uploads your built image directly over SSH; you do not need to push it to Docker Hub or GHCR. Builds still pull their base images. Upload happens before Git push, and the server checks image identity against the exact pushed commit.</p>
           <p><strong>What runs on the server.</strong> Rootless Podman runs app containers, systemd runs the deployment service, and Caddy terminates TLS and proxies each domain. Keep app and deployment listeners on loopback; expose Caddy and SSH through your firewall.</p>
-          <p><strong>The cutover, in order.</strong> Preflight, image, Compose and optional test failures stop before replacement. Startup or health failures happen after replacement starts and trigger restoration of the previous image.</p>
+          <p><strong>The cutover, in order.</strong> Preflight, image and Compose failures stop before replacement. Startup or health failures happen after replacement starts and trigger restoration of the previous image.</p>
           <ol class="cutover-steps">
             <li>Free disk and memory floors: 4 GiB and 512 MiB.</li>
             <li>Image labels checked against the registered repository, branch, and pushed commit.</li>
             <li>Compose config validated.</li>
-            <li>Optional app tests run inside the image.</li>
             <li>The health endpoint has to answer.</li>
           </ol>
+          <p><strong>Tests are not part of deployment.</strong> The server is not a CI runner: a webhook <code>build</code> deploy only builds and ships. Gate that path with CI or a <code>RUN bun test</code> step in the Dockerfile build stage. <code>bun ship</code> runs project tests and type checks locally before uploading a prebuilt image.</p>
           <p><strong>During replacement.</strong> Caddy retries the loopback upstream for up to 20 seconds. Startup or recovery can take longer, so requests may fail during a deployment. The server attempts to restore the previous image if startup or health checks fail; this is not a zero-downtime guarantee.</p>
           <p><strong>Rollback mechanics.</strong> Two tags per app: <code>runtime/&lt;app&gt;:current</code> and one rollback that survives service restarts and expires after 12 hours. <code>bun ship --rollback</code> swaps back without fetching or rebuilding anything.</p>
           <p><strong>What lives where.</strong> Your SSH target sits in <code>~/.config/shibumi/config.json</code>, mode 0600, on your computer. Webhook secrets and server checkout paths stay on the server. Registered app settings go in <code>shibumi-server.json</code> alongside your deployment scripts and container files. Review it before publishing, and never add secrets.</p>

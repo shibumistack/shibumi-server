@@ -31,12 +31,13 @@ The receiver acknowledges a duplicate verified delivery without deploying it aga
 4. Resolve the Git tree independently.
 5. Validate Compose config.
 6. Verify the uploaded tag, app ID, repository, commit, Git tree, and platform.
-7. Run optional app tests in a temporary container.
-8. Record the running image.
-9. Start the replacement with `--no-build` and check its loopback health endpoint.
-10. Keep the active image and one rollback image for up to 12 hours. Remove legacy, superseded, and dangling image data.
+7. Record the running image.
+8. Start the replacement with `--no-build` and check its loopback health endpoint.
+9. Keep the active image and one rollback image for up to 12 hours. Remove legacy, superseded, and dangling image data.
 
-The current app keeps running through validation and optional tests. Replacement starts only after those steps pass.
+The current app keeps running through validation. Replacement starts only after those steps pass.
+
+The server does not run your tests. A webhook `build` deploy only builds and ships; to gate it on tests, use CI or add `RUN bun test` to the Dockerfile's `build` stage. `bun ship` runs project tests and type checks locally before it uploads a prebuilt image.
 
 ## Runtime metadata
 

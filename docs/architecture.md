@@ -14,7 +14,6 @@ Ship checks committed work
   → shibumi-server verifies the request, repository, and branch
   → the server fetches the exact commit
   → Podman verifies image labels, Git tree, tag, and platform
-  → optional app tests run in a temporary container
   → Podman replaces the app container
   → shibumi-server checks the loopback health endpoint
   → Podman keeps two successful images and prunes dangling data
@@ -26,7 +25,7 @@ Only Caddy listens publicly. The receiver binds to loopback.
 
 A verified deployment request lets repository code, or its uploaded image, run as the deployment Unix user. Give that user access only to apps it should deploy. Rootless Podman keeps the containers separate from root.
 
-The receiver never runs text from a webhook. Repository, branch, checkout, Compose service, tests, and port come from local config. Webhook values are matched against that config, and commands use argument arrays without a shell.
+The receiver never runs text from a webhook. Repository, branch, checkout, Compose service, and port come from local config. Webhook values are matched against that config, and commands use argument arrays without a shell.
 
 ## Request validation
 
@@ -66,13 +65,13 @@ Docker Compose builds for the server's platform, such as `linux/arm64`. A Compos
 
 The server accepts stdin only for a registered prebuilt app. It checks archive size against free disk and the configured floor, removes any older copy of that tag, loads it with rootless Podman, then verifies labels, tag, and platform. After fetching the signed commit, it resolves the Git tree and requires it to match the image label. Upload must finish before Git push.
 
-After webhook verification and fetch, Shibumi validates Compose with the image override, runs optional tests, tags the upload as the app runtime image, and starts with `--no-build`. Failed tests never start the image. Failed startup or health restores the previous runtime image. Successful retention removes the temporary upload tag. Server-side builds remain available for manual registrations.
+After webhook verification and fetch, Shibumi validates Compose with the image override, tags the upload as the app runtime image, and starts with `--no-build`. The server does not run app tests. A webhook `build` deploy only builds and ships; to gate it on tests, use CI or add `RUN bun test` to the Dockerfile's `build` stage. Failed startup or health restores the previous runtime image. Successful retention removes the temporary upload tag. Server-side builds remain available for manual registrations.
 
 ## Resource guards
 
 Before touching the checkout or deploying, the receiver checks Linux `MemAvailable` and free space on the checkout filesystem. Prebuilt apps default to a 512 MiB memory floor. Server builds default to 2 GiB. Both default to a 4 GiB disk floor. Missing or low measurements stop at the `preflight` stage. Keep the checkout and rootless Podman storage on the same filesystem when disk accounting matters.
 
-Server builds have a deadline, 10 minutes by default. The receiver runs the command in its own process group and kills that group on deadline. It never proceeds to tests or startup. A killed build may leave Podman data for deliberate operator cleanup.
+Server builds have a deadline, 10 minutes by default. The receiver runs the command in its own process group and kills that group on deadline. It never proceeds to startup. A killed build may leave Podman data for deliberate operator cleanup.
 
 The systemd unit adds these default ceilings:
 
@@ -140,7 +139,7 @@ Initialization stages the exact invoked package, installs locked production depe
 
 `add <domain>` checks DNS, retries transient failures, and falls back to the OS resolver. Missing records, records elsewhere, Cloudflare-proxied records, and resolver failure remain separate states. Lookup failure never turns into DNS setup advice.
 
-Registration then detects existing Caddy config, accepts repository names or GitHub URLs, asks for missing values, and picks the first free loopback port above `9000`. Automation can provide all three values as flags without loading prompt dependencies. App tests are optional.
+Registration then detects existing Caddy config, accepts repository names or GitHub URLs, asks for missing values, and picks the first free loopback port above `9000`. Automation can provide all three values as flags without loading prompt dependencies. `bun ship` runs project tests locally before it uploads a prebuilt image.
 
 Dots become hyphens in the app ID; literal hyphens first become double hyphens. This keeps `example.com` and `example-com.example` from colliding. Repeating the same registration keeps stored values, secret, checkout, and Caddy config. Conflicting values fail.
 
@@ -158,6 +157,6 @@ Initialization does not clone repositories, edit Caddy, call GitHub, or print se
 
 Verified deployments write bounded mode-`0600` JSONL history with time, app ID, delivery ID, commit, result, failed stage, and duration. Each app also keeps one mode-`0600` deployment log below 256 KiB. Payloads, signatures, secrets, and headers are never retained.
 
-`rollback` restores the retained previous image without fetching, building, or running app tests. It starts the service and checks health. A successful rollback keeps the replaced image for the next rollback. Before startup, deployment records the running image. Failed startup or health restores it and checks it before reporting failure.
+`rollback` restores the retained previous image without fetching or building. It starts the service and checks health. A successful rollback keeps the replaced image for the next rollback. Before startup, deployment records the running image. Failed startup or health restores it and checks it before reporting failure.
 
 Durable replay state, GitHub commit statuses, GHCR, and Node/`npx` support are planned but not built.

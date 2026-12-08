@@ -179,7 +179,7 @@ export async function runChecked(
 ): Promise<CommandResult> {
   await dependencies.onStage?.(stage);
   dependencies.logger.info("deployment stage started", { stage });
-  const stream = (stage === "build" || stage === "test") && dependencies.onOutput
+  const stream = stage === "build" && dependencies.onOutput
     ? { ...options, onOutput: (line: string) => dependencies.onOutput?.(stage, line) }
     : options;
   const result = await dependencies.runner.run(command, args, stream);

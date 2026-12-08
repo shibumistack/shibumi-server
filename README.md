@@ -60,7 +60,7 @@ shis add example.com \
   --deployment-mode prebuilt
 ```
 
-Append `-- <test-command>` (for example `-- bun test`) to run tests in a temporary container before cutover. Pass `--compose-command podman-compose` on hosts using standalone Compose.
+Pass `--compose-command podman-compose` on hosts using standalone Compose.
 
 ## Manage apps and deploys
 

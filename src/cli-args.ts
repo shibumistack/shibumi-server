@@ -37,7 +37,6 @@ export type CliCommand =
       repository?: string;
       checkout?: string;
       hostPort?: number;
-      testCommand?: string[];
       ref?: string;
       composeFile?: string;
       composeCommand?: string[];
@@ -85,8 +84,7 @@ ${heading("APPS")}
   ${command("shis add <domain> \\")}
     ${command("--repository <repository> \\")}
     ${command("--checkout <absolute-path> \\")}
-    ${command("--port <port> [--dry-run] [options] \\")}
-    ${command("[-- <test-command...>]")}
+    ${command("--port <port> [--dry-run] [options]")}
       Add or preview an app with explicit settings
 
   ${command("shis set-repository <domain|app-id> <repository>")} [--yes]
@@ -291,10 +289,7 @@ export function parseCliArgs(argv: string[]): CliCommand {
   }
 
   if (name === "add") {
-    const separator = args.indexOf("--");
-    const beforeCommand = separator === -1 ? [...args] : args.slice(0, separator);
-    const testCommand = separator === -1 ? undefined : args.slice(separator + 1);
-    if (testCommand?.length === 0) fail("test command after -- must not be empty");
+    const beforeCommand = [...args];
     const domain = beforeCommand.shift();
     if (!domain || domain.startsWith("--")) fail("add requires a domain");
     const dryRunCount = beforeCommand.filter((arg) => arg === "--dry-run").length;
@@ -337,7 +332,6 @@ export function parseCliArgs(argv: string[]): CliCommand {
       repository,
       checkout: values.get("--checkout"),
       hostPort: portValue === undefined ? undefined : Number(portValue),
-      testCommand,
       ref: explicitRef ?? target?.ref,
       composeFile: values.get("--compose-file"),
       composeCommand: composeFrontend === "podman-compose" ? ["podman-compose"] : undefined,

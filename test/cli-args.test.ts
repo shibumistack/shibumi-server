@@ -92,7 +92,7 @@ describe("CLI arguments", () => {
     });
   });
 
-  test("parses explicit app registration and preserves test arguments", () => {
+  test("parses explicit app registration", () => {
     expect(parseCliArgs([
       "add",
       "example.com",
@@ -103,8 +103,6 @@ describe("CLI arguments", () => {
       "--service", "app",
       "--health-path", "/ready",
       "--deployment-mode", "prebuilt",
-      "--",
-      "bun", "test", "--timeout", "10000",
     ])).toEqual({
       name: "add",
       domain: "example.com",
@@ -113,7 +111,6 @@ describe("CLI arguments", () => {
       repository: "owner/repo",
       checkout: "/srv/apps/example",
       hostPort: 9100,
-      testCommand: ["bun", "test", "--timeout", "10000"],
       ref: undefined,
       composeFile: undefined,
       composeCommand: ["podman-compose"],
@@ -156,17 +153,27 @@ describe("CLI arguments", () => {
     });
   });
 
-  test("makes app-owned tests optional", () => {
+  test("rejects trailing arguments after add options", () => {
     expect(parseCliArgs([
       "add", "example.com",
       "--repository", "owner/repo",
       "--checkout", "/srv/apps/example",
       "--port", "9100",
-    ])).toMatchObject({
-      name: "add",
-      composeCommand: undefined,
-      testCommand: undefined,
-    });
+    ])).toMatchObject({ name: "add", composeCommand: undefined });
+    expect(() => parseCliArgs([
+      "add", "example.com",
+      "--repository", "owner/repo",
+      "--checkout", "/srv/apps/example",
+      "--port", "9100",
+      "--", "bun", "test",
+    ])).toThrow("unknown option: --");
+    expect(() => parseCliArgs([
+      "add", "example.com",
+      "--repository", "owner/repo",
+      "--checkout", "/srv/apps/example",
+      "--port", "9100",
+      "bun", "test",
+    ])).toThrow("unknown option");
   });
 
   test("rejects missing, duplicate, and unknown values", () => {
@@ -194,7 +201,6 @@ describe("CLI arguments", () => {
       "--repository", "owner/repo",
       "--checkout", "/srv/app",
       "--port", "not-a-port",
-      "--", "bun", "test",
     ])).toThrow("integer");
     expect(() => parseCliArgs([
       "add", "example.com",
@@ -202,7 +208,7 @@ describe("CLI arguments", () => {
       "--checkout", "/srv/app",
       "--port", "9100",
       "--",
-    ])).toThrow("test command");
+    ])).toThrow("unknown option: --");
   });
 
   test("only offers the checkout-replacement confirm with --yes or a real TTY", () => {

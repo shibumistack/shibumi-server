@@ -122,15 +122,6 @@ export async function deploy(
       { ...options, timeoutMs: app.buildTimeoutMs },
     );
   }
-  if (app.testCommand) {
-    await runChecked(
-      dependencies,
-      "test",
-      composeExecutable,
-      [...compose, "run", "--rm", app.service, ...app.testCommand],
-      options,
-    );
-  }
 
   const previous = await runningRelease(app, composeExecutable, compose, options, dependencies);
   if (app.deploymentMode === "prebuilt") {

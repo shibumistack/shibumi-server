@@ -56,17 +56,9 @@ shis add staging.example.com \
 
 The equivalent explicit option is `--repository github:owner/repository --ref refs/heads/shibumi`. Domain and branch names do not have to match. Each domain accepts webhooks only for its configured branch.
 
-You can also set the Compose file, Compose command, service, and health path. Put an app-owned test command after `--`:
+You can also set the Compose file, Compose command, service, and health path.
 
-```sh
-shis add example.com \
-  --repository github:owner/repository \
-  --checkout /home/deploy/shibumi/example-com \
-  --port 9100 \
-  -- bun test
-```
-
-Shibumi passes test arguments directly to the container. It does not build a shell command from them.
+shibumi-server is a deploy server, not a CI runner: webhook-triggered `build` deploys only build and ship. If you want tests gating a deploy beyond what `bun ship` already does, either set up CI (for example GitHub Actions) or run `RUN bun test` in the Dockerfile's `build` stage (where `devDependencies` are available and production volumes are not mounted). `bun ship` (`prebuilt` mode) runs `bun run test` and `bun run check` locally before uploading the image.
 
 ## Running setup again
 

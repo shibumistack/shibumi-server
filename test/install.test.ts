@@ -182,7 +182,6 @@ describe("app registration", () => {
     const { services } = await initialized(home);
     const result = await addApp(appOptions(home, {
       composeCommand: ["podman-compose"],
-      testCommand: ["bun", "test"],
     }), services, checkouts);
     const paths = installationPaths(home);
 
@@ -195,7 +194,6 @@ describe("app registration", () => {
 
     const config = JSON.parse(await readFile(paths.config, "utf8"));
     expect(config.apps["example-com"].repository).toBe("owner/repository");
-    expect(config.apps["example-com"].testCommand).toEqual(["bun", "test"]);
     const secrets = await readFile(paths.secrets, "utf8");
     expect(secrets).toMatch(/^SHIBUMI_SECRET_EXAMPLE_COM=[a-f0-9]{64}\n$/);
     expect((await stat(paths.config)).mode & 0o777).toBe(0o600);

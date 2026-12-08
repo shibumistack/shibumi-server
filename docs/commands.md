@@ -61,8 +61,7 @@ shis add <domain> \
   [--compose-command <podman|podman-compose>] \
   [--service <name>] \
   [--health-path </healthz>] \
-  [--dry-run] \
-  [-- <test-command...>]
+  [--dry-run]
 ```
 
 - `set-repository`: moves the existing checkout to `<checkout>.bak`, clones the new repository, and re-detects `compose.yaml` without touching Caddy.

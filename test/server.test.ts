@@ -25,7 +25,6 @@ const config = parseConfig({
       composeProject: "myapp",
       service: "web",
       hostPort: 9100,
-      testCommand: ["bun", "test"],
       healthUrl: "http://127.0.0.1:9100/healthz",
       secretEnvironmentVariable: "SHIBUMI_SECRET_MYAPP",
       healthAttempts: 1,
@@ -146,7 +145,7 @@ describe("webhook server", () => {
 
     expect(replay.status).toBe(200);
     expect(await replay.json()).toEqual({ status: "duplicate", app: "myapp", delivery });
-    expect(runner.calls).toBe(15);
+    expect(runner.calls).toBe(14);
   });
 
   test("allows a failed delivery to be retried", async () => {

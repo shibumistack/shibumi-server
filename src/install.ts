@@ -67,7 +67,6 @@ export interface AddAppOptions {
   dryRun?: boolean;
   checkout: string;
   hostPort: number;
-  testCommand?: string[];
   ref?: string;
   composeFile?: string;
   composeCommand?: string[];
@@ -290,7 +289,6 @@ export async function addApp(
   }
   if (!Number.isInteger(options.hostPort)) throw new Error("port must be an integer");
   if (!isAbsolute(options.checkout)) throw new Error("checkout must be an absolute path");
-  if (options.testCommand?.length === 0) throw new Error("test command must not be empty");
   const healthPath = options.healthPath ?? "/healthz";
   if (!/^\/(?!\/)[^?#\0]*$/.test(healthPath)) {
     throw new Error("health path must be an absolute path without a query or fragment");
@@ -317,7 +315,6 @@ export async function addApp(
         composeProject: appId,
         service: options.service ?? "web",
         hostPort: options.hostPort,
-        testCommand: options.testCommand,
         healthUrl: `http://127.0.0.1:${options.hostPort}${healthPath}`,
         secretEnvironmentVariable,
         minimumFreeMemoryMb: options.deploymentMode === "prebuilt" ? 512 : 2_048,

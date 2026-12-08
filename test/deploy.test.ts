@@ -13,7 +13,6 @@ const app: AppConfig = {
   composeProject: "myapp",
   service: "web",
   hostPort: 9100,
-  testCommand: ["bun", "test"],
   healthUrl: "http://127.0.0.1:9100/healthz",
   secretEnvironmentVariable: "SHIBUMI_SECRET_MYAPP",
   minimumFreeMemoryMb: 1_536,
@@ -64,7 +63,7 @@ function dependencies(
 }
 
 describe("deployment pipeline", () => {
-  test("fetches the exact commit, builds, tests, starts, and checks health", async () => {
+  test("fetches the exact commit, builds, starts, and checks health", async () => {
     const runner = new FakeRunner();
     runner.responses = [
       { exitCode: 0, stdout: "", stderr: "" },
@@ -81,23 +80,22 @@ describe("deployment pipeline", () => {
     expect(output[0]).toMatch(/^health: Replacement healthy in \d+ms; Caddy retry budget 20000ms; headroom \d+ms$/);
     expect(retryBudgetSummary("Replacement healthy", 20_250)).toBe("Replacement healthy in 20250ms; Caddy retry budget 20000ms; exceeded by 250ms");
     const calls = runner.calls.map(({ command, args }) => [command, ...args]);
-    expect(calls.slice(0, 7)).toEqual([
+    expect(calls.slice(0, 6)).toEqual([
       ["git", "-C", app.checkout, "status", "--porcelain"],
       ["git", "-C", app.checkout, "fetch", "--prune", "origin", app.ref],
       ["git", "-C", app.checkout, "rev-parse", "FETCH_HEAD"],
       ["git", "-C", app.checkout, "reset", "--hard", commit],
       ["podman", "compose", "--project-name", "myapp", "--file", `${app.checkout}/compose.yaml`, "--file", "-", "config", "--quiet"],
       ["podman", "compose", "--project-name", "myapp", "--file", `${app.checkout}/compose.yaml`, "--file", "-", "build"],
-      ["podman", "compose", "--project-name", "myapp", "--file", `${app.checkout}/compose.yaml`, "--file", "-", "run", "--rm", "web", "bun", "test"],
     ]);
-    expect(calls[7]).toEqual(["podman", "compose", "--project-name", "myapp", "--file", `${app.checkout}/compose.yaml`, "--file", "-", "ps", "--quiet", "web"]);
-    expect(calls[10]).toEqual(["podman", "compose", "--project-name", "myapp", "--file", `${app.checkout}/compose.yaml`, "--file", "-", "up", "-d", "--no-recreate", "--remove-orphans"]);
-    expect(calls[11]).toEqual(["podman", "compose", "--project-name", "myapp", "--file", `${app.checkout}/compose.yaml`, "--file", "-", "up", "-d", "--force-recreate", "--no-deps", "web"]);
-    expect(calls[12]).toEqual(["podman", "image", "list", "--filter", "reference=localhost/shibumi-server/myapp:*", "--format", "{{.Tag}}"]);
-    expect(calls[13]?.slice(0, 4)).toEqual(["podman", "image", "tag", "sha256:image-id"]);
-    expect(calls[13]?.[4]).toMatch(/^localhost\/shibumi-server\/myapp:rollback-\d{13}-b{12}$/);
-    expect(calls[14]).toEqual(["podman", "image", "list", "--filter", "reference=localhost/shibumi-server/upload/myapp:*", "--format", "{{.Tag}}"]);
-    expect(calls[15]).toEqual(["podman", "image", "prune", "--force"]);
+    expect(calls[6]).toEqual(["podman", "compose", "--project-name", "myapp", "--file", `${app.checkout}/compose.yaml`, "--file", "-", "ps", "--quiet", "web"]);
+    expect(calls[9]).toEqual(["podman", "compose", "--project-name", "myapp", "--file", `${app.checkout}/compose.yaml`, "--file", "-", "up", "-d", "--no-recreate", "--remove-orphans"]);
+    expect(calls[10]).toEqual(["podman", "compose", "--project-name", "myapp", "--file", `${app.checkout}/compose.yaml`, "--file", "-", "up", "-d", "--force-recreate", "--no-deps", "web"]);
+    expect(calls[11]).toEqual(["podman", "image", "list", "--filter", "reference=localhost/shibumi-server/myapp:*", "--format", "{{.Tag}}"]);
+    expect(calls[12]?.slice(0, 4)).toEqual(["podman", "image", "tag", "sha256:image-id"]);
+    expect(calls[12]?.[4]).toMatch(/^localhost\/shibumi-server\/myapp:rollback-\d{13}-b{12}$/);
+    expect(calls[13]).toEqual(["podman", "image", "list", "--filter", "reference=localhost/shibumi-server/upload/myapp:*", "--format", "{{.Tag}}"]);
+    expect(calls[14]).toEqual(["podman", "image", "prune", "--force"]);
     const start = runner.calls.find(({ args }) => args.includes("up"));
     expect(start?.options?.env).toEqual({ SHIBUMI_PORT: "9100" });
     expect(start?.options?.input).toContain(`SHIBUMI_COMMIT: ${JSON.stringify(commit)}`);
@@ -141,8 +139,6 @@ describe("deployment pipeline", () => {
     await deploy("myapp", { ...app, deploymentMode: "prebuilt" }, commit, dependencies(runner));
 
     expect(runner.calls.some(({ args }) => args.includes("build"))).toBe(false);
-    const testCall = runner.calls.find(({ args }) => args.includes("run"));
-    expect(testCall?.options?.input).toContain(`localhost/shibumi-server/upload/myapp:${commit}`);
     const start = runner.calls.find(({ args }) => args.includes("up"));
     expect(start?.args).toContain("--no-build");
     expect(start?.options?.input).toContain("localhost/shibumi-server/runtime/myapp:current");
@@ -176,7 +172,7 @@ describe("deployment pipeline", () => {
     expect(runner.calls.some(({ args }) => args.includes("up"))).toBe(false);
   });
 
-  test("always validates Compose and allows app-owned tests to be omitted", async () => {
+  test("always validates Compose before starting the replacement", async () => {
     const runner = new FakeRunner();
     runner.responses = [
       { exitCode: 0, stdout: "", stderr: "" },
@@ -184,7 +180,7 @@ describe("deployment pipeline", () => {
       { exitCode: 0, stdout: `${commit}\n`, stderr: "" },
     ];
 
-    await deploy("myapp", { ...app, testCommand: undefined }, commit, dependencies(runner));
+    await deploy("myapp", app, commit, dependencies(runner));
 
     expect(runner.calls.some(({ args }) => args.includes("config") && args.includes("--quiet"))).toBe(true);
     expect(runner.calls.some(({ args }) => args.includes("run"))).toBe(false);
@@ -414,21 +410,6 @@ describe("deployment pipeline", () => {
     await expect(deploy("myapp", app, commit, dependencies(runner))).rejects.toEqual(
       new DeploymentError("build", "build timed out after 600000ms"),
     );
-    expect(runner.calls.some(({ args }) => args.includes("up"))).toBe(false);
-  });
-
-  test("does not start the app when its container tests fail", async () => {
-    const runner = new FakeRunner();
-    runner.responses = [
-      { exitCode: 0, stdout: "", stderr: "" },
-      { exitCode: 0, stdout: "", stderr: "" },
-      { exitCode: 0, stdout: `${commit}\n`, stderr: "" },
-      { exitCode: 0, stdout: "", stderr: "" },
-      { exitCode: 0, stdout: "", stderr: "" },
-      { exitCode: 0, stdout: "", stderr: "" },
-      { exitCode: 1, stdout: "", stderr: "failed tests" },
-    ];
-    await expect(deploy("myapp", app, commit, dependencies(runner))).rejects.toThrow("test failed: failed tests");
     expect(runner.calls.some(({ args }) => args.includes("up"))).toBe(false);
   });
 

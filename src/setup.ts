@@ -346,7 +346,6 @@ export async function runInteractiveAdd(options: { home: string; yes?: boolean }
           composeCommand: app.composeCommand,
           service: app.service,
           healthPath: new URL(app.healthUrl).pathname,
-          testCommand: app.testCommand,
         };
         existingCaddyMode = app.caddyMode;
       }

@@ -13,7 +13,6 @@ function config(overrides: Record<string, unknown> = {}) {
         composeProject: "myapp",
         service: "web",
         hostPort: 9100,
-        testCommand: ["bun", "test"],
         healthUrl: "http://127.0.0.1:9100/healthz",
         secretEnvironmentVariable: "SHIBUMI_SECRET_MYAPP",
         ...overrides,
@@ -23,7 +22,7 @@ function config(overrides: Record<string, unknown> = {}) {
 }
 
 describe("configuration", () => {
-  test("applies safe defaults and allows app-owned tests to be omitted", () => {
+  test("applies safe defaults", () => {
     const parsed = parseConfig(config());
     expect(parsed.listen.maxBodyBytes).toBe(1_048_576);
     expect(parsed.apps.myapp.minimumFreeMemoryMb).toBe(2_048);
@@ -33,10 +32,14 @@ describe("configuration", () => {
     expect(parsed.apps.myapp.releaseRetention).toBe(2);
     expect(parsed.apps.myapp.deploymentMode).toBe("build");
     expect(parseConfig(config({ deploymentMode: "prebuilt" })).apps.myapp.deploymentMode).toBe("prebuilt");
-    expect(parseConfig(config({ testCommand: undefined })).apps.myapp.testCommand).toBeUndefined();
     expect(parseConfig(config({ composeCommand: ["podman"] })).apps.myapp.composeCommand).toEqual(["podman", "compose"]);
     expect(parseConfig(config({ composeCommand: ["podman-compose"] })).apps.myapp.composeCommand).toEqual(["podman-compose"]);
-    expect(() => parseConfig(config({ testCommand: [] }))).toThrow("non-empty array");
+  });
+
+  test("ignores a legacy testCommand field", () => {
+    const parsed = parseConfig(config({ testCommand: ["bun", "test"] }));
+    expect("testCommand" in parsed.apps.myapp).toBe(false);
+    expect(parseConfig(config({ testCommand: [] })).apps.myapp.hostPort).toBe(9100);
   });
 
   test("requires loopback listeners and health URLs", () => {

@@ -64,7 +64,6 @@ integrationTest("deploys a signed webhook through a disposable Git checkout and 
       composeProject,
       service: "web",
       hostPort,
-      testCommand: ["bun", "--eval", "if (!(await Bun.file('server.ts').exists())) process.exit(1)"],
       healthUrl: `http://127.0.0.1:${hostPort}/healthz`,
       secretEnvironmentVariable: "SHIBUMI_SECRET_MYAPP",
       minimumFreeMemoryMb: 256,

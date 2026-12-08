@@ -17,7 +17,6 @@
 .docs-nav-group a[aria-current="page"] { border-left:2px solid var(--orange); background:var(--orange-soft); color:var(--ink); }
 .docs-article { min-width:0; }
 .docs-article-head { padding:1.25rem 0 2.3rem; }
-.docs-article-head p { margin:0 0 .85rem; color:var(--orange); font:400 var(--fs-xs)/1 var(--mono); letter-spacing:.14em; text-transform:uppercase; }
 .docs-article-head h1 { margin:0; font:400 clamp(2.8rem,6vw,5.4rem)/.92 var(--serif); letter-spacing:-.05em; }
 .docs-article-head h1 span { color:var(--orange); }
 .docs-article-head h1 .nowrap { color:inherit; white-space:nowrap; }

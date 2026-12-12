@@ -152,15 +152,15 @@ describe("interactive setup", () => {
 
   test("formats a concise ready summary without client placeholders or secret paths", () => {
     const summary = formatReadySummary({
-      domain: "vibetoolbox.dev",
-      appId: "vibetoolbox-dev",
+      domain: "example.com",
+      appId: "example-com",
       hostPort: 9_100,
       caddy: "configured and reloaded",
     });
 
     expect(summary).toBe([
-      "Domain    vibetoolbox.dev",
-      "Webhook   https://vibetoolbox.dev/hooks/github/vibetoolbox-dev",
+      "Domain    example.com",
+      "Webhook   https://example.com/hooks/github/example-com",
       "Upstream  127.0.0.1:9100",
       "Caddy     configured and reloaded",
       "Secret    stored on server",

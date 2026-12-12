@@ -20,7 +20,7 @@ if (cancelled(repository)) process.exit(0);
 
 const checkout = await text({
   message: "Where should deployments live?",
-  initialValue: "/home/mwolff/shibumi/vibetoolbox-dev",
+  initialValue: "/home/deploy/shibumi/example-com",
 });
 if (cancelled(checkout)) process.exit(0);
 

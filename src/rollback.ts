@@ -242,7 +242,8 @@ export async function rollbackToPreviousImage(
   const appEnv = loadAppEnv(appId);
   let invocation = composeInvocation(appId, app, app.deploymentMode === "prebuilt" ? runtimeImage(appId) : undefined, undefined, appEnv);
   let { executable: composeExecutable, compose, options } = invocation;
-  await runChecked(dependencies, "config", composeExecutable, [...compose, "config", "--quiet"], options);
+  // podman-compose does not support `config --quiet`; capture stdout instead.
+  await runChecked(dependencies, "config", composeExecutable, [...compose, "config"], { ...options, capture: true });
   const current = await runningRelease(app, composeExecutable, compose, options, dependencies);
   if (!current) throw new DeploymentError("rollback", "cannot find the running application image");
 

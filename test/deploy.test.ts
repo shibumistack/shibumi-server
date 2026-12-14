@@ -85,7 +85,7 @@ describe("deployment pipeline", () => {
       ["git", "-C", app.checkout, "fetch", "--prune", "origin", app.ref],
       ["git", "-C", app.checkout, "rev-parse", "FETCH_HEAD"],
       ["git", "-C", app.checkout, "reset", "--hard", commit],
-      ["podman", "compose", "--project-name", "myapp", "--file", `${app.checkout}/compose.yaml`, "--file", "-", "config", "--quiet"],
+      ["podman", "compose", "--project-name", "myapp", "--file", `${app.checkout}/compose.yaml`, "--file", "-", "config"],
       ["podman", "compose", "--project-name", "myapp", "--file", `${app.checkout}/compose.yaml`, "--file", "-", "build"],
     ]);
     expect(calls[6]).toEqual(["podman", "compose", "--project-name", "myapp", "--file", `${app.checkout}/compose.yaml`, "--file", "-", "ps", "--quiet", "web"]);
@@ -182,7 +182,7 @@ describe("deployment pipeline", () => {
 
     await deploy("myapp", app, commit, dependencies(runner));
 
-    expect(runner.calls.some(({ args }) => args.includes("config") && args.includes("--quiet"))).toBe(true);
+    expect(runner.calls.some(({ args }) => args.includes("config") && !args.includes("--quiet"))).toBe(true);
     expect(runner.calls.some(({ args }) => args.includes("run"))).toBe(false);
     expect(runner.calls.some(({ args }) => args.includes("up"))).toBe(true);
     expect(runner.calls.at(-1)?.args).toEqual(["image", "prune", "--force"]);

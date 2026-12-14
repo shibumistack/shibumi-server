@@ -112,7 +112,8 @@ export async function deploy(
   }
 
   let { executable: composeExecutable, compose, options } = invocation;
-  await runChecked(dependencies, "config", composeExecutable, [...compose, "config", "--quiet"], options);
+  // podman-compose does not support `config --quiet`; capture stdout instead.
+  await runChecked(dependencies, "config", composeExecutable, [...compose, "config"], { ...options, capture: true });
   if (app.deploymentMode === "build") {
     await runChecked(
       dependencies,

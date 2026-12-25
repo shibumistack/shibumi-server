@@ -29,7 +29,7 @@ export interface DetectedCaddySite {
 const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const APP_ID = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 export const APP_RETRY_BUDGET_MS = 20_000;
-export const CADDY_HELPER_VERSION = `5:${APP_RETRY_BUDGET_MS}`;
+export const CADDY_HELPER_VERSION = `6:${APP_RETRY_BUDGET_MS}`;
 
 function validate(options: CaddySiteOptions): void {
   if (!DOMAIN.test(options.domain)) throw new Error("invalid Caddy domain");
@@ -93,6 +93,7 @@ function siteBody(options: CaddySiteOptions): string[] {
       "",
       "    log {",
       `        output file /var/log/caddy/${options.appId}.log {`,
+      "            mode 0640",
       `            roll_size ${options.logRollSizeMb ?? 10}MB`,
       `            roll_keep ${options.logRollKeep ?? 5}`,
       "        }",

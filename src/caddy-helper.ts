@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { cp, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { APP_RETRY_BUDGET_MS, CADDY_HELPER_VERSION, renderCaddyManagedSnippet, renderCaddySite, renderCaddyWebhookSnippet, type CaddySiteOptions } from "./caddy";
 const MAIN_CONFIG = "/etc/caddy/Caddyfile";
@@ -169,21 +169,9 @@ export function refreshManagedUpstream(source: string, appPort: number): string 
   return lines.join("");
 }
 
-async function ensureLogFile(appId: string): Promise<void> {
-  const path = `/var/log/caddy/${appId}.log`;
-  try {
-    await lstat(path);
-    return;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
-  await writeFile(path, "", { mode: 0o640 });
-  const owner = Bun.spawnSync(["/usr/bin/chown", "caddy:caddy", path], { stderr: "pipe" });
-  if (owner.exitCode !== 0) throw new Error(owner.stderr.toString().trim() || "cannot assign Caddy log ownership");
-}
-
 async function runCaddy(args: string[]): Promise<void> {
-  const result = Bun.spawnSync(["/usr/bin/caddy", ...args], { stdout: "pipe", stderr: "pipe" });
+  // Validation can create missing logs for any site in the Caddyfile.
+  const result = Bun.spawnSync(["/usr/sbin/runuser", "-u", "caddy", "--", "/usr/bin/caddy", ...args], { stdout: "pipe", stderr: "pipe" });
   if (result.exitCode !== 0) throw new Error(result.stderr.toString().trim() || `caddy ${args[0]} failed`);
 }
 
@@ -294,7 +282,6 @@ async function apply(request: ApplyRequest): Promise<void> {
       await atomicWrite(sitePath, renderCaddySite(request.site));
     }
     if (nextMain !== originalMain) await atomicWrite(MAIN_CONFIG, nextMain);
-    if (!["preserve", "cutover", "refresh"].includes(request.mode) && (request.site.logs ?? true)) await ensureLogFile(request.site.appId);
     await runCaddy(["validate", "--config", MAIN_CONFIG, "--adapter", "caddyfile"]);
     await runCaddy(["reload", "--config", MAIN_CONFIG, "--adapter", "caddyfile"]);
     console.log(JSON.stringify({ ok: true, mode: request.mode, domain: request.site.domain, backup }));

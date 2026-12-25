@@ -75,6 +75,8 @@ shibumistack.dev is the canonical source for shared artifacts; when it publishes
 
 ## Gotchas
 
+- `caddy validate` can create missing logs for any imported site. Run validation and reload (including rollback) as `caddy` via `runuser`, never as root. For manual checks use `sudo -u caddy caddy validate --config /etc/caddy/Caddyfile`.
+
 - The real Podman integration fixture uses fully qualified `docker.io/oven/bun:alpine` so it works without host short-name aliases or registry-search config. This keeps the same floating official Bun image; do not replace it with a Docker-to-Podman alias workaround. Its logger prints deployment failures rather than hiding the cause behind a final HTTP connection error.
 
 - `scripts/dev-site.ts` needs `idleTimeout: 0`: `/__hmr` EventSource idles over Bun.serve's 10-second default and warns.

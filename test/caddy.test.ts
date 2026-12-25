@@ -22,7 +22,7 @@ describe("Caddy integration", () => {
     expect(config).toContain("lb_try_duration 20000ms");
     expect(config).toContain("encode zstd gzip");
     expect(config).toContain("X-Content-Type-Options");
-    expect(config).toContain("output file /var/log/caddy/example-com.log");
+    expect(config).toContain("output file /var/log/caddy/example-com.log {\n            mode 0640");
     expect(config).not.toContain("Content-Security-Policy");
   });
 

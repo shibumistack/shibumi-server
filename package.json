@@ -1,6 +1,6 @@
 {
   "name": "shibumi-server",
-  "version": "0.11.7",
+  "version": "0.12.0",
   "description": "Deploy apps to a Linux VPS with rootless Podman.",
   "license": "MIT",
   "type": "module",

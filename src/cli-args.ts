@@ -28,6 +28,7 @@ export type CliCommand =
   | { name: "redeploy"; appId: string; commit: string }
   | { name: "env"; action: "set" | "list" | "rm"; appId: string; keys: string[]; json: boolean }
   | { name: "init" }
+  | { name: "backup" | "restore"; action: "backup" | "restore" | "verify"; paths: string[] }
   | { name: "uninstall"; purge: boolean; yes: boolean }
   | {
       name: "add";
@@ -75,6 +76,9 @@ ${heading("SETUP")}
 
 ${heading("APPS")}
   ${command("shis list")}                              List registered apps
+  ${command("shis backup <dir> | --dry-run")}            Create or preview a private snapshot
+  ${command("shis backup verify <dir>")}                  Check files and SQLite integrity
+  ${command("shis restore <dir> --to <new-dir>")}         Restore to an empty staging location
   ${command("shis remove <domain|app-id>")} [--yes]
       Remove an app; preserve checkout, volumes, images, and GitHub webhook
 
@@ -161,6 +165,15 @@ export function parseCliArgs(argv: string[]): CliCommand {
   if (name === "--version" || name === "-v" || name === "version") {
     if (args.length > 0) fail("version does not accept arguments");
     return { name: "version" };
+  }
+  if (name === "backup") {
+    if (args.length === 2 && args[0] === "verify" && args[1] && !args[1].startsWith("-")) return { name, action: "verify", paths: [args[1]] };
+    if (args.length !== 1 || !args[0] || args[0] === "verify" || (args[0].startsWith("-") && args[0] !== "--dry-run")) fail("usage: shis backup <new-dir> | --dry-run | verify <dir>");
+    return { name, action: "backup", paths: args };
+  }
+  if (name === "restore") {
+    if (args.length !== 3 || args[1] !== "--to" || !args[0] || !args[2] || args[0].startsWith("-") || args[2].startsWith("-")) fail("usage: shis restore <dir> --to <new-dir>");
+    return { name, action: "restore", paths: [args[0], args[2]] };
   }
   if (name === "init" || name === "update" || name === "list") {
     if (args.length > 0) fail(`${name} does not accept arguments`);

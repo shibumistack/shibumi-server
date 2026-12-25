@@ -10,6 +10,7 @@ Deploy container images to a Linux VPS or homelab with rootless Podman, Caddy, a
 4. [Environment and secrets](/docs/app-env) for per-app values with `bun ship:env` and `shis env`.
 5. [History and rollback](/docs/history-rollback) to inspect past deploys and restore the previous image.
 6. [Server operations](/docs/operations) for listing, updating, repointing, removing, and uninstalling.
+7. [Backup and recovery](/docs/backups) for private snapshots, NAS and S3 storage, and restoring an app.
 
 ## Explanation
 

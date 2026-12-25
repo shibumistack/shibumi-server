@@ -165,6 +165,13 @@ try {
       { tone: "success", message: "Removed service, launchers, and installed releases" },
       { tone: command.purge ? "warn" : "info", message: command.purge ? "Removed local config and webhook secrets" : `Preserved config and secrets in ${paths.configDirectory}` },
     ], "App checkouts, containers, Caddy, and GitHub settings are unchanged");
+  } else if (command.name === "backup" || command.name === "restore") {
+    requireLinux();
+    const apps = command.action === "backup" ? (await loadConfig(installationPaths(homedir()).config)).apps : {};
+    const result = Bun.spawnSync(["python3", "-I", `${import.meta.dir}/backup.py`, command.action, ...command.paths], {
+      stdin: Buffer.from(JSON.stringify(apps)), stdout: "inherit", stderr: "inherit",
+    });
+    if (result.exitCode !== 0) throw new Error("Snapshot operation failed. Next: check Python 3.11+, SQLite and the diagnostic above.");
   } else if (command.name === "list") {
     const { runListApps } = await import("./setup");
     await runListApps(homedir());

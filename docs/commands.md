@@ -40,6 +40,17 @@ shis update                       Install latest stable release
 shis uninstall [--purge] [--yes]  Remove service (--purge also removes config and secrets)
 ```
 
+### Backup and recovery
+
+```text
+shis backup --dry-run
+shis backup <new-directory>
+shis backup verify <directory>
+shis restore <directory> --to <new-directory>
+```
+
+Requires Python 3.11+ with SQLite. The output contains plaintext credentials. Restore stages a verified copy; it does not change running services. See [Backup and recovery](/docs/backups) for NAS, S3 and recovery instructions.
+
 ### Apps
 
 ```text

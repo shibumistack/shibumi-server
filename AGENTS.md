@@ -9,7 +9,7 @@
 ```bash
 bun install
 bun test
-bun check       # native checker; development requires Bun >=1.4.4
+bun check       # native checker; development requires Bun >=1.5.0
 bun pm pack --dry-run
 ```
 
@@ -27,7 +27,7 @@ The marketing site's shared design layer is vendored: `site/shibumi.css` is a co
 
 ## Releases
 
-Development/release checks use Bun >=1.4.4 and native `bun check --no-script`; keep `@types/bun` but no direct `typescript` dependency. The server runtime engine floor remains unchanged. After dependency edits, regenerate `bun.lock` and copy it byte-for-byte to `runtime-lock.json` before packaging.
+Development/release checks use Bun >=1.5.0 and native `bun check --no-script`; keep `@types/bun` but no direct `typescript` dependency. The server runtime engine floor remains unchanged. After dependency edits, regenerate `bun.lock` and copy it byte-for-byte to `runtime-lock.json` before packaging.
 
 Create and push matching `v${version}` Git tag at release commit before `npm publish`. Postpublish website sync verifies tagged `install.sh`; publishing first uploads package but leaves sync failed.
 

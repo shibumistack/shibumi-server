@@ -126,7 +126,7 @@ The receiver validates headers before reading the body, verifies `X-Hub-Signatur
 
 ## Run from source and develop
 
-Requires Bun 1.4.4 or newer (`bun check` uses Bun's native checker). Copy [`examples/config.example.json`](examples/config.example.json) to a machine-local `config.json`.
+Requires Bun 1.5.0 or newer (`bun check` uses Bun's native checker). Copy [`examples/config.example.json`](examples/config.example.json) to a machine-local `config.json`.
 
 ```bash
 bun install --frozen-lockfile

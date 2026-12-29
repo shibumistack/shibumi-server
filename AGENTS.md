@@ -29,7 +29,7 @@ The marketing site's shared design layer is vendored: `site/shibumi.css` is a co
 
 Development/release checks use Bun >=1.5.0 and native `bun check --no-script`; keep `@types/bun` but no direct `typescript` dependency. The server runtime engine floor remains unchanged. After dependency edits, regenerate `bun.lock` and copy it byte-for-byte to `runtime-lock.json` before packaging.
 
-Create and push matching `v${version}` Git tag at release commit before `npm publish`. Postpublish website sync verifies tagged `install.sh`; publishing first uploads package but leaves sync failed.
+Push the matching `v${version}` Git tag at the release commit on `main`. `.github/workflows/ci.yml` publishes newer stable versions to npm through Trusted Publishing after verification. Do not also run `npm publish` locally. Verify npm `latest` and tarball integrity before syncing the website pin. Website sync verifies the tagged `install.sh`; server upgrades remain manual.
 
 The vendored Ship client (`scripts/ship.ts`) is byte-locked to the published immutable snapshot in `scripts/ship.lock.json`. Never hand-edit it; to upgrade, bump the lock to the new `vN.ts` URL + sha256, run `bun run sync:ship`, review, commit. `test/ship-sync.test.ts` fails the build on drift, so the client updates as a deliberate lock + sync step, not a silent edit.
 

@@ -45,6 +45,32 @@ jobs:
             }
           '
 
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Require a matching stable release tag on main
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$GITHUB_REF_NAME" = "v$version"
+          git merge-base --is-ancestor HEAD origin/main
+          latest=$(npm view shibumi-server dist-tags.latest)
+          test "$latest" != "$version"
+          test "$(printf '%s\n' "$latest" "$version" | sort -V | tail -1)" = "$version"
+      - run: npm publish --access public --tag latest --provenance --ignore-scripts
+
   integration:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest

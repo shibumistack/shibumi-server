@@ -75,17 +75,53 @@ Purge asks a stronger confirmation and also removes config and webhook secrets. 
 
 ## Container alerts
 
-While `shis serve` runs, it samples the registered Compose project and service for each app about every 30 seconds. It reads rootless Podman restart counts and user systemd `NRestarts` for `app@<container>.service` and `container-<container>.service`. The fourth automatic restart within ten minutes or two minutes of continuous `unhealthy` status opens one incident per app. A new container starts a fresh count. Manual starts and counter resets do not add restarts. Missing or stopped containers do not count as recovery.
+A deployment can pass its checks and fail later. To see alerts, run this as the deploy user:
 
-The receiver logs transitions to the user journal and saves state in `status/.monitor.json` (mode `0600`). Recovery requires two minutes running healthy after the restart window clears. Monitoring does not restart or stop anything. It does not cover unregistered services, host outages or a stopped receiver.
+```sh
+journalctl --user -u shibumi-server --since today --grep 'shis monitor'
+```
 
-To receive notifications outside the journal, set `SHIS_ALERT_WEBHOOK=https://example.com/alerts` in `~/.config/shibumi-server/secrets.env` and restart the receiver during a maintenance window. Use an HTTPS endpoint that accepts JSON POSTs and returns a 2xx response. No redirects are followed. Failed deliveries retry after five minutes while the event is current.
+By default, `shis serve` checks each registered app's Compose service about every 30 seconds. It reports one incident per app:
+
+- `restart-loop`: four or more automatic restarts in ten minutes. Podman can show zero when systemd restarts a container, so the receiver also reads `NRestarts` for `app@<container>.service` and `container-<container>.service`.
+- `unhealthy`: Podman reports `unhealthy` for two minutes, even if the container never restarts.
+- `recovered`: the app has run healthy for two minutes with no restarts left in the ten-minute window. A stopped or missing container doesn't count as recovered.
+
+A replacement starts a fresh count. Manual starts and counter resets don't add restarts. The receiver saves state in `status/.monitor.json` (mode `0600`). Monitoring never stops or restarts apps. It can't report a host outage or a stopped receiver. Without a Podman health check, only restart detection applies.
+
+## Monitor all rootless containers
+
+To include containers outside Shibumi, add `"monitorAllContainers": true` at the top level of `~/.config/shibumi-server/config.json`, alongside `listen` and `apps`. Keep existing registrations. If you have no apps, the config can be as small as:
+
+```json
+{"listen": {}, "apps": {}, "monitorAllContainers": true}
+```
+
+Wait for deployments to finish. Run these commands as the user who owns the containers:
+
+```sh
+systemctl --user enable shibumi-server
+systemctl --user restart shibumi-server
+journalctl --user -u shibumi-server -n 10
+```
+
+With no registered apps, the service monitors containers without opening an HTTP listener. Removing the last app leaves monitoring active. If you have no apps and want to stop monitoring, run `systemctl --user disable --now shibumi-server` and remove the setting.
+
+This covers only containers that `podman ps -a` shows for the current user. Registered apps keep their app IDs. Other alerts use `container:<name>` and include that name in webhook notifications. Shibumi doesn't register, deploy or restart those containers.
+
+## Send alerts to a webhook
+
+By default, alerts stay in the journal. To receive them elsewhere:
+
+1. Add `SHIS_ALERT_WEBHOOK=https://example.com/alerts` to `~/.config/shibumi-server/secrets.env`. Replace the example with your HTTPS endpoint.
+2. Wait for deployments to finish. Run `systemctl --user restart shibumi-server` to load the setting. This restarts the receiver, not your apps.
+3. Check `systemctl --user is-active shibumi-server`. It should print `active`.
+
+The receiver batches events in a JSON POST. Return a 2xx status directly. The receiver won't follow redirects and retries failed deliveries after five minutes while the event is current.
 
 ```json
 {"host":"example","events":[{"app":"example-com","event":"restart-loop"}]}
 ```
-
-Event names are `restart-loop`, `unhealthy` and `recovered`.
 
 ## Service logs
 

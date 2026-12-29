@@ -40,6 +40,33 @@ test("unhealthy without restarts requires sustained failure and confirmed recove
   expect(state.incident).toBeUndefined();
 });
 
+test("host mode watches unlabeled containers without duplicating registered apps", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "shis-host-"));
+  const path = join(dir, "state.json");
+  let count = 0;
+  const runner = { async run(command: string) {
+    const stdout = command === "systemctl" ? "" :
+      `abc|custom|${count}|running|healthy|example|web\ndef|example|${count}|running|||`;
+    return { exitCode: 0, stdout, stderr: "" };
+  } };
+  const sent: string[] = [];
+  const send = async (events: { app: string }[]) => { sent.push(...events.map(e => e.app)); return true; };
+  const config = { apps: { example: { composeProject: "example", service: "web" } }, monitorAllContainers: true };
+  try {
+    await sample(config, path, runner, 0, send);
+    count = 4;
+    await sample(config, path, runner, minute, send);
+    expect(sent).toEqual(["example", "container:example"]);
+    await sample({ ...config, apps: {} }, path, runner, 2 * minute, send);
+    expect(Object.keys(await Bun.file(path).json()).sort()).toEqual(["container:custom", "container:example"]);
+    count = 8;
+    await sample({ ...config, apps: {} }, path, runner, 3 * minute, send);
+    expect(sent).toEqual(["example", "container:example", "container:custom"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("systemd-only loop persists across polls, retries a failed batch and sends one recovery", async () => {
   const dir = await mkdtemp(join(tmpdir(), "shis-monitor-"));
   const path = join(dir, "state.json");
@@ -52,7 +79,7 @@ test("systemd-only loop persists across polls, retries a failed batch and sends 
       "other|unmanaged|200|running|unhealthy|other|web\nabc|custom|0|running|healthy|example|web";
     return { exitCode: 0, stdout, stderr: "" };
   } };
-  const poll = (time: number) => sample({ example: { composeProject: "example", service: "web" } }, path, runner, time * minute, async events => {
+  const poll = (time: number) => sample({ apps: { example: { composeProject: "example", service: "web" } } }, path, runner, time * minute, async events => {
     expect(events).toHaveLength(1);
     expect(events[0].app).toBe("example");
     sent.push(events[0].event);

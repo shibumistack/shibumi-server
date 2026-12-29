@@ -339,6 +339,18 @@ describe("app registration", () => {
     expect(services.stops).toBe(1);
   });
 
+  test("removing the last app keeps host monitoring active", async () => {
+    const home = await temporaryHome();
+    const { services } = await initialized(home);
+    const { config } = installationPaths(home);
+    await writeFile(config, JSON.stringify({ ...await Bun.file(config).json(), monitorAllContainers: true }));
+    await addApp(appOptions(home), services, checkouts);
+    const last = await removeApp(home, "example.com", services, new FakeRunner());
+    expect(last.monitoringOnly).toBe(true);
+    expect(services.stops).toBe(0);
+    expect(services.restarts).toBe(2);
+  });
+
   test("requires init and rejects ports already assigned to another app", async () => {
     const uninitialized = await temporaryHome();
     await expect(addApp(appOptions(uninitialized), new FakeServices(), checkouts)).rejects.toThrow("run init first");

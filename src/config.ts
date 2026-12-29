@@ -29,6 +29,7 @@ export interface AppConfig {
 }
 
 export interface ServerConfig {
+  monitorAllContainers?: boolean;
   listen: ListenConfig;
   apps: Record<string, AppConfig>;
 }
@@ -201,11 +202,14 @@ export function parseConfig(value: unknown): ServerConfig {
     apps[appId] = app;
   }
 
-  if (Object.keys(apps).length === 0) throw new Error("apps must contain at least one app");
+  const { monitorAllContainers = false } = root;
+  if (typeof monitorAllContainers !== "boolean") throw new Error("monitorAllContainers must be a boolean");
+  if (!monitorAllContainers && Object.keys(apps).length === 0) throw new Error("apps must contain at least one app");
   const listenPort = integer(listenValue.port ?? 8787, "listen.port", 1024, 65535);
   if (ports.has(listenPort)) throw new Error("listen.port must not match an app hostPort");
 
   return {
+    monitorAllContainers,
     listen: {
       hostname,
       port: listenPort,

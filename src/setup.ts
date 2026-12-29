@@ -196,7 +196,7 @@ export async function runRemoveApp(home: string, selector: string, yes = false):
     `Kept: checkout ${app.checkout}, volumes, images`,
     "Re-adding under a different repo? shis add and shis set-repository move the old checkout to .bak automatically now.",
     result.remainingApps === 0
-      ? "No apps remain. shibumi-server service stopped."
+      ? (result.monitoringOnly ? "No apps remain. Container monitoring continues." : "No apps remain. shibumi-server service stopped.")
       : `${result.remainingApps} app${result.remainingApps === 1 ? "" : "s"} remain. shibumi-server restarted.`,
   ].join("\n"));
 }

@@ -82,7 +82,7 @@ async function notify(events: Alert[]) {
 }
 
 export async function sample(
-  apps: Record<string, Pick<AppConfig, "composeProject" | "service">>, path: string,
+  config: { apps: Record<string, Pick<AppConfig, "composeProject" | "service">>; monitorAllContainers?: boolean }, path: string,
   runner: CommandRunner, now: number, send = notify,
 ) {
   const file = Bun.file(path);
@@ -91,10 +91,22 @@ export async function sample(
   const units = await unitRestarts(runner).catch(() => undefined);
   const list = await containers(runner);
   const events: Alert[] = [];
-  for (const [app, config] of Object.entries(apps)) {
-    const previous = Object.hasOwn(saved, app) ? saved[app] : undefined;
-    const matches = list.filter(c => c.project === config.composeProject && c.service === config.service);
+  const targets = new Map<string, Container | undefined>();
+  const managed = new Set<string>();
+  for (const [app, registration] of Object.entries(config.apps)) {
+    const matches = list.filter(c => c.project === registration.composeProject && c.service === registration.service);
     const container = matches.find(c => c.running) ?? matches[0];
+    targets.set(app, container);
+    if (container) managed.add(container.id);
+  }
+  if (config.monitorAllContainers) {
+    for (const container of list) {
+      // A colon cannot occur in an app ID. Keep counts separate even when names match.
+      if (!managed.has(container.id)) targets.set(`container:${container.name}`, container);
+    }
+  }
+  for (const [app, container] of targets) {
+    const previous = Object.hasOwn(saved, app) ? saved[app] : undefined;
     if (!container) {
       if (previous) states[app] = { ...previous, healthySince: undefined, unhealthySince: undefined };
       continue;
@@ -128,7 +140,7 @@ export function startMonitor(config: ServerConfig, path: string) {
   let timer: ReturnType<typeof setTimeout>;
   async function poll() {
     try {
-      await sample(config.apps, path, runner, Date.now());
+      await sample(config, path, runner, Date.now());
       failed = false;
     } catch {
       if (!failed) console.error("shis monitor: incomplete sample; check user systemd, Podman and status storage");

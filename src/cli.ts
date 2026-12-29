@@ -67,6 +67,13 @@ async function serve(configPath: string, statusDirectory: string): Promise<void>
   const config = await loadConfig(configPath);
   validateSecrets(config);
 
+  const monitorPath = `${statusDirectory}/.monitor.json`;
+  if (!Object.keys(config.apps).length) {
+    startMonitor(config, monitorPath);
+    console.log("shibumi-server monitoring rootless containers without a webhook listener");
+    return;
+  }
+
   const paths = installationPaths(homedir());
   const service = new WebhookService(config, {
     statusStore: new DeploymentStatusStore(statusDirectory),
@@ -83,7 +90,7 @@ async function serve(configPath: string, statusDirectory: string): Promise<void>
   });
 
   console.log(`shibumi-server listening on ${server.hostname}:${server.port}`);
-  const stopMonitor = startMonitor(config, `${statusDirectory}/.monitor.json`);
+  const stopMonitor = startMonitor(config, monitorPath);
   const shutdown = async () => {
     stopMonitor();
     console.log("shibumi-server stopping");

@@ -96,6 +96,7 @@ export interface RegisteredApp {
 export interface RemoveAppResult {
   app: RegisteredApp;
   remainingApps: number;
+  monitoringOnly: boolean;
   containerWarning?: string;
 }
 
@@ -459,9 +460,10 @@ export async function removeApp(
   ], { capture: true, timeoutMs: 120_000, env: { SHIBUMI_PORT: String(app.hostPort) } });
   if (stopped.exitCode !== 0) containerWarning = stopped.stderr.trim() || `${executable} compose down failed`;
 
-  if (Object.keys(nextApps).length === 0) await services.disableAndStop();
+  if (!parsed.monitorAllContainers && Object.keys(nextApps).length === 0) await services.disableAndStop();
   else await services.enableAndRestart();
-  return { app: appRecord, remainingApps: Object.keys(nextApps).length, containerWarning };
+  const remainingApps = Object.keys(nextApps).length;
+  return { app: appRecord, remainingApps, monitoringOnly: !remainingApps && !!parsed.monitorAllContainers, containerWarning };
 }
 
 export async function markCaddyManaged(home: string, appId: string): Promise<void> {

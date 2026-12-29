@@ -149,7 +149,7 @@ Caddy changes are declarative. New domains get per-site fragments with compressi
 
 Each app can export `shibumi-server.json` with domain, app ID, repository, branch, webhook URL, service, app port, health path, mode, image platform, and confirmed server hostname. It excludes secrets, checkout paths, SSH users, aliases, and credentials. Deployment status writes mode-restricted snapshots so a client can poll `status --json` over SSH.
 
-`list` shows registered apps and their Caddy ownership. `remove` resolves a domain or app ID, removes managed config, secret, status, route, and containers, and keeps checkout, volumes, images, and webhook. Removing the last app stops the service.
+`list` shows registered apps and their Caddy ownership. `remove` resolves a domain or app ID, removes managed config, secret, status, route, and containers, and keeps checkout, volumes, images, and webhook. Removing the last app stops the service unless [host monitoring](operations.md#monitor-all-rootless-containers) is enabled. In that case the service keeps monitoring without opening a webhook listener.
 
 Uninstall asks first, stops and disables the service, then removes its unit, launchers, and installed releases. Config and secrets stay by default. `--yes` is the automation path. `--purge` asks again and removes those machine-owned files; automation must pass `--purge --yes`.
 

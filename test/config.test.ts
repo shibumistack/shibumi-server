@@ -36,6 +36,14 @@ describe("configuration", () => {
     expect(parseConfig(config({ composeCommand: ["podman-compose"] })).apps.myapp.composeCommand).toEqual(["podman-compose"]);
   });
 
+  test("monitoring without apps requires explicit boolean opt-in", () => {
+    const empty = { listen: {}, apps: {} };
+    expect(() => parseConfig(empty)).toThrow("at least one app");
+    expect(() => parseConfig({ ...empty, monitorAllContainers: "false" })).toThrow("boolean");
+    expect(parseConfig({ ...empty, monitorAllContainers: true }).apps).toEqual({});
+    expect(parseConfig(config()).monitorAllContainers).toBe(false);
+  });
+
   test("ignores a legacy testCommand field", () => {
     const parsed = parseConfig(config({ testCommand: ["bun", "test"] }));
     expect("testCommand" in parsed.apps.myapp).toBe(false);

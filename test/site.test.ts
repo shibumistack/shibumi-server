@@ -28,6 +28,9 @@ describe("documentation site", () => {
     expect(install).toContain('<span class="syntax-command">curl</span>');
     expect(install).toContain('<span class="syntax-command">shis</span>');
 
+    const deployments = await readFile("dist/docs/deployments/index.html", "utf8");
+    expect(deployments).toContain('href="/docs/operations#container-alerts"');
+    expect(await readFile("dist/docs/operations/index.html", "utf8")).toContain('id="container-alerts"');
     const architecture = await readFile("dist/docs/architecture/index.html", "utf8");
     expect(architecture).toContain('<span class="syntax-key">MemoryHigh</span>');
     expect(architecture).toContain('<span class="syntax-key">services</span>');

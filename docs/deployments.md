@@ -29,10 +29,10 @@ The receiver acknowledges a duplicate verified delivery without deploying it aga
 2. Require a clean managed checkout.
 3. Fetch the configured branch and verify the webhook SHA.
 4. Resolve the Git tree independently.
-5. Validate Compose config.
+5. Check the [Compose provider version](install.md#check-the-compose-version) and validate the Compose config.
 6. Verify the uploaded tag, app ID, repository, commit, Git tree, and platform.
 7. Record the running image.
-8. Start the replacement with `--no-build` and check its loopback health endpoint.
+8. Start the replacement with `--no-build`. Check the loopback HTTP endpoint and any Podman health check. If the first scheduled check is still pending, run it once.
 9. Keep the active image and one rollback image for up to 12 hours. Remove legacy, superseded, and dangling image data.
 
 The current app keeps running through validation. Replacement starts only after those steps pass.
@@ -50,7 +50,9 @@ Rollback updates `SHIBUMI_COMMIT` to the restored image's commit. Apps can expos
 
 ## Failed replacement
 
-If startup or health fails, Shibumi retags the previous image under the Compose image name, starts it again without building, and checks its health. The attempted deploy remains failed in status and history.
+If startup or either check fails and a previous image is available, Shibumi restores it without rebuilding and checks it again. The failed deploy stays in status and history.
+
+After deployment, the receiver [watches for restart loops and unhealthy containers](operations.md#container-alerts). A later alert doesn't trigger a rollback.
 
 ## Resource defaults
 

@@ -83,15 +83,21 @@ Already have a hardened server with key-only SSH? Skip ahead.
 
 </details>
 
+## Check the Compose version
+
+Run `podman compose version` to see which provider Podman uses. If you call `podman-compose` directly, run `podman-compose version` instead. The Python provider needs **podman-compose 1.5.0 or newer**. The Podman engine has a separate version number.
+
+Debian 13 ships podman-compose 1.3.0. It can turn an exec-form `CMD` health check into a shell command. In an image without `/bin/sh`, the check fails even when the app serves HTTP. Install a newer provider and verify its version before continuing.
+
+On an existing server, check each app's `composeCommand` in `~/.config/shibumi-server/config.json`. An absolute path bypasses `PATH`. Back up the file before editing. Point stale entries at the verified binary, for example `["/usr/local/bin/podman-compose"]`. When no deploy is running, reload the config with `systemctl --user restart shibumi-server`. This doesn't rewrite health checks in existing containers.
+
 ## Run the installer
 
 ```sh
 curl -fsSL https://server.shibumistack.dev/install | bash
 ```
 
-If the distro supplies `podman-compose` below 1.5.0, install a newer provider before setup. Older versions can convert exec-form `CMD` health checks to shell commands, which fail in images without `/bin/sh`. Check `podman compose version` as well. On existing hosts, check each `composeCommand` in `~/.config/shibumi-server/config.json`: an absolute path bypasses `PATH`. Setup, registration, deployment and rollback reject known affected versions without changing the configured provider.
-
-The installer checks the host before writing anything. It finds a working Compose command, installs one exact npm version from its production lockfile, and disables lifecycle scripts. It adds both command names:
+The script installs Bun if needed. Interactive setup checks the host and installs a pinned release using its production lockfile, with lifecycle scripts disabled. It adds two launchers:
 
 ```text
 ~/.local/bin/shis

@@ -66,6 +66,7 @@ function highlightCode(text: string, language = "text"): string {
 
 function renderMarkdown(markdown: string): string {
   return Bun.markdown.html(markdown)
+    .replace(/href="([a-z0-9-]+)\.md(?=[#"])/g, 'href="/docs/$1')
     .replace(/<h([23])>([\s\S]*?)<\/h\1>/g, (_match, level, text) => {
       const id = slug(text);
       return `<h${level} id="${id}">${text}<a class="docs-anchor" href="#${id}" aria-label="Link to ${id}">#</a></h${level}>`;

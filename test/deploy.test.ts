@@ -27,9 +27,15 @@ const app: AppConfig = {
 class FakeRunner implements CommandRunner {
   calls: Array<{ command: string; args: string[]; options?: CommandOptions }> = [];
   responses: CommandResult[] = [];
+  version = "1.6.0";
+  health = "";
 
   async run(command: string, args: string[], options?: CommandOptions): Promise<CommandResult> {
     this.calls.push({ command, args, options });
+    if (args.at(-1) === "version") return { exitCode: 0, stdout: `podman-compose version ${this.version}`, stderr: "" };
+    if (args[0] === "ps") return { exitCode: 0, stdout: `abc|myapp_web_1|0|running|${this.health}|myapp|web`, stderr: "" };
+    if (args[0] === "healthcheck") return { exitCode: 1, stdout: "", stderr: "failed" };
+    if (args.includes("--no-build") && args.includes("up")) this.health = "healthy";
     const response = this.responses.shift();
     if (response) return response;
     if (command === "git" && args.at(-1) === `${commit}^{tree}`) return { exitCode: 0, stdout: `${sourceTree}\n`, stderr: "" };
@@ -79,7 +85,7 @@ describe("deployment pipeline", () => {
     expect(output).toHaveLength(1);
     expect(output[0]).toMatch(/^health: Replacement healthy in \d+ms; Caddy retry budget 20000ms; headroom \d+ms$/);
     expect(retryBudgetSummary("Replacement healthy", 20_250)).toBe("Replacement healthy in 20250ms; Caddy retry budget 20000ms; exceeded by 250ms");
-    const calls = runner.calls.map(({ command, args }) => [command, ...args]);
+    const calls = runner.calls.filter(({ args }) => args.at(-1) !== "version" && args[0] !== "ps").map(({ command, args }) => [command, ...args]);
     expect(calls.slice(0, 6)).toEqual([
       ["git", "-C", app.checkout, "status", "--porcelain"],
       ["git", "-C", app.checkout, "fetch", "--prune", "origin", app.ref],
@@ -379,6 +385,28 @@ describe("deployment pipeline", () => {
     expect(rollbackStart?.options?.input).not.toContain(`SHIBUMI_COMMIT: ${JSON.stringify(commit)}`);
     expect(runner.calls.some(({ command, args }) => command === "git" && args.includes("fetch"))).toBe(false);
     expect(runner.calls.some(({ args }) => args.includes("build"))).toBe(false);
+  });
+
+  test("checks the pinned provider before build, replacement or rollback", async () => {
+    const runner = new FakeRunner();
+    runner.version = "1.3.0";
+    runner.responses = ["", "", commit].map(stdout => ({ exitCode: 0, stdout, stderr: "" }));
+    const pinned = { ...app, composeCommand: ["/usr/bin/podman-compose"] };
+    await expect(deploy("myapp", pinned, commit, dependencies(runner))).rejects.toThrow(">=1.5.0");
+    expect(runner.calls.at(-1)?.command).toBe(pinned.composeCommand[0]);
+    await expect(rollbackToPreviousImage("myapp", app, dependencies(runner))).rejects.toThrow(">=1.5.0");
+    expect(runner.calls.some(({ args }) => args.includes("build") || args.includes("up"))).toBe(false);
+  });
+
+  test("HTTP 200 cannot hide a failing container check; restores the previous release", async () => {
+    const runner = new FakeRunner();
+    runner.version = "1.5.0";
+    runner.health = "starting";
+    runner.responses = ["", "", commit].map(stdout => ({ exitCode: 0, stdout, stderr: "" }));
+    await expect(deploy("myapp", app, commit, dependencies(runner))).rejects.toThrow("Podman health check failed");
+    expect(runner.calls.map(c => c.args)).toContainEqual(["healthcheck", "run", "abc"]);
+    expect(runner.calls.some(({ args }) => args.includes("--no-build") && args.includes("up"))).toBe(true);
+    expect(runner.calls.some(({ args }) => args.includes("prune"))).toBe(false);
   });
 
   test("does not start the app when the build fails", async () => {

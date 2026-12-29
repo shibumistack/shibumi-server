@@ -7,6 +7,7 @@ import {
   loadAppEnv,
   retryBudgetSummary,
   runChecked,
+  verifyCompose,
   waitForHealth,
   type CommandOptions,
   type CommandResult,
@@ -185,7 +186,7 @@ export async function runningRelease(
     const labeled = await dependencies.runner.run("podman", [
       "container", "list",
       "--filter", `label=io.podman.compose.project=${app.composeProject}`,
-      "--filter", `label=io.podman.compose.service=${app.service}`,
+      "--filter", `label=com.docker.compose.service=${app.service}`,
       "--format", "{{.ID}}",
     ], { capture: true });
     containerId = labeled.exitCode === 0 ? labeled.stdout.trim().split(/\s+/)[0] : undefined;
@@ -242,6 +243,7 @@ export async function rollbackToPreviousImage(
   const appEnv = loadAppEnv(appId);
   let invocation = composeInvocation(appId, app, app.deploymentMode === "prebuilt" ? runtimeImage(appId) : undefined, undefined, appEnv);
   let { executable: composeExecutable, compose, options } = invocation;
+  await verifyCompose(app, dependencies.runner);
   // podman-compose does not support `config --quiet`; capture stdout instead.
   await runChecked(dependencies, "config", composeExecutable, [...compose, "config"], { ...options, capture: true });
   const current = await runningRelease(app, composeExecutable, compose, options, dependencies);

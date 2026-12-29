@@ -3,6 +3,9 @@ services:
     build:
       context: .
       dockerfile: Containerfile
+    healthcheck:
+      test: ["CMD", "/bin/true"]
+      interval: 30s
     ports:
       - "127.0.0.1:${SHIBUMI_PORT}:3000"
     deploy:

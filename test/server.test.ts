@@ -65,6 +65,7 @@ class SuccessfulRunner implements CommandRunner {
 
   async run(_command: string, args: string[], _options?: CommandOptions): Promise<CommandResult> {
     this.calls += 1;
+    if (args[0] === "ps") return { exitCode: 0, stdout: "abc|myapp_web_1|0|running|healthy|myapp|web", stderr: "" };
     if (args.includes("rev-parse")) return { exitCode: 0, stdout: `${commit}\n`, stderr: "" };
     if (args.includes("ps") && args.includes("--quiet")) return { exitCode: 0, stdout: "container-id\n", stderr: "" };
     if (args[0] === "container" && args[1] === "list") return { exitCode: 0, stdout: "container-id\n", stderr: "" };
@@ -145,7 +146,7 @@ describe("webhook server", () => {
 
     expect(replay.status).toBe(200);
     expect(await replay.json()).toEqual({ status: "duplicate", app: "myapp", delivery });
-    expect(runner.calls).toBe(14);
+    expect(runner.calls).toBe(16);
   });
 
   test("allows a failed delivery to be retried", async () => {

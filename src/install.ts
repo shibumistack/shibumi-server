@@ -130,7 +130,7 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-async function atomicWrite(path: string, content: string, mode: number): Promise<void> {
+export async function atomicWrite(path: string, content: string, mode: number): Promise<void> {
   const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
   try {
     await writeFile(temporary, content, { mode });

@@ -81,6 +81,7 @@ function cleanEnvironment(extra: Record<string, string>): Record<string, string>
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) environment[key] = value;
   }
+  delete environment.SHIS_ALERT_WEBHOOK;
   return { ...environment, ...extra };
 }
 
@@ -193,20 +194,66 @@ export async function runChecked(
   return result;
 }
 
+export async function composeAvailable(command: string[], runner: CommandRunner): Promise<boolean> {
+  const [executable, ...prefix] = command;
+  const result = await runner.run(executable, [...prefix, "version"], { capture: true, timeoutMs: 10_000 });
+  if (result.timedOut || result.exitCode !== 0) return false;
+  const version = /podman-compose version\s+v?(\d+\.\d+\.\d+)/i.exec(`${result.stdout}\n${result.stderr}`)?.[1];
+  if (version && Bun.semver.order(version, "1.5.0") < 0) {
+    throw new DeploymentError("config", `podman-compose ${version} can turn CMD health checks into shell commands. Next: install podman-compose >=1.5.0 and verify the configured composeCommand, including absolute paths.`);
+  }
+  return true;
+}
+
+export async function verifyCompose(app: AppConfig, runner: CommandRunner) {
+  if (!await composeAvailable(app.composeCommand, runner)) {
+    throw new DeploymentError("config", "Compose version check failed. Next: verify the configured composeCommand version.");
+  }
+}
+
+// Read only the fields we need, never container environments or command lines.
+export async function containers(runner: CommandRunner) {
+  const result = await runner.run("podman", ["ps", "--all", "--format",
+    '{{.ID}}|{{.Names}}|{{.Restarts}}|{{.State}}|{{.ListContainer.Status}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}',
+  ], { capture: true, timeoutMs: 10_000 });
+  if (result.exitCode || result.timedOut) throw new Error("Podman snapshot failed");
+  return result.stdout.trim().split("\n").filter(Boolean).map(line => {
+    const [id, name, count, state, health, project, service] = line.split("|");
+    return { id, name, restarts: Number(count), running: state === "running", health, project, service };
+  });
+}
+
 export async function waitForHealth(app: AppConfig, dependencies: DeployDependencies): Promise<void> {
+  let detail = "";
+  let checked: string | undefined;
   for (let attempt = 1; attempt <= app.healthAttempts; attempt += 1) {
     try {
       const response = await dependencies.fetch(app.healthUrl, {
         redirect: "error",
         signal: AbortSignal.timeout(Math.min(app.healthIntervalMs * 2, 5_000)),
       });
-      if (response.ok) return;
+      if (response.ok) {
+        const container = (await containers(dependencies.runner)).find(c => c.running && c.project === app.composeProject && c.service === app.service);
+        if (!container) {
+          detail = "; no running container matched the Compose project and service";
+        } else {
+          if (!container.health || container.health === "healthy") return;
+          detail = "; HTTP passed but the Podman health check failed. Next: inspect the container health command and Compose provider.";
+          // The first scheduled check may be a minute away. Run it once, not
+          // on every HTTP retry (which would consume the failure budget).
+          if (container.health === "starting" && checked !== container.id) {
+            checked = container.id;
+            const check = await dependencies.runner.run("podman", ["healthcheck", "run", container.id], { capture: true, timeoutMs: 5_000 });
+            if (!check.timedOut && check.exitCode === 0) return;
+          }
+        }
+      }
     } catch {
       // The app may still be starting. Retry until the configured deadline.
     }
     if (attempt < app.healthAttempts) await dependencies.sleep(app.healthIntervalMs);
   }
-  throw new DeploymentError("health", `health check did not pass after ${app.healthAttempts} attempts`);
+  throw new DeploymentError("health", `health check did not pass after ${app.healthAttempts} attempts${detail}`);
 }
 
 export function composeOverride(service: string, image?: string, metadata?: DeployMetadata, appEnv: Record<string, string> = {}): string {

@@ -2,7 +2,7 @@
 
 Deploy container images to a Linux VPS or homelab with rootless Podman, Caddy, and systemd. Requires a Linux host with Bun 1.4+, Git, rootless Podman, Caddy, and a systemd user session, plus a GitHub repository.
 
-> Experimental. Version `0.14.0`; verify new releases against a disposable app before updating a production server.
+> Experimental. Version `0.16.0`; verify new releases against a disposable app before updating a production server.
 
 The CLI command is `shis` (`shibumi-server` is a compatible alias). Full documentation: <https://server.shibumistack.dev/docs> (Markdown sources in [`docs/`](docs/)).
 
@@ -12,7 +12,7 @@ The CLI command is `shis` (`shibumi-server` is a compatible alias). Full documen
 local build -> SSH image upload -> Git push -> SSH deploy request -> verify -> rootless Podman -> health check
 ```
 
-By default, `bun ship` runs local checks, builds the image with Docker on your machine, uploads it over SSH, pushes Git, and asks the server over SSH to deploy that commit. Before replacing the running container, the server verifies the repository, app, commit SHA, Git tree hash, image tag, platform, and available memory and disk. Only after checks pass does it swap the container and check the loopback health endpoint.
+By default, `bun ship` runs local checks, builds the image with Docker on your machine, uploads it over SSH, pushes Git, and asks the server over SSH to deploy that commit. Before replacing the running container, the server verifies the repository, app, commit SHA, Git tree hash, image tag, platform, and available memory and disk. Only after checks pass does it swap the container and check both loopback HTTP and any Podman health check. The receiver continues to watch registered services for restart loops and persistent unhealthy status. [Configure alerts](docs/operations.md#container-alerts).
 
 - **Optional modes:** enable GitHub push-to-deploy with `bun ship:webhook`, or server-side builds with `deploymentMode: "build"`.
 - **Runtime env:** every started container receives `SHIBUMI_COMMIT` and `SHIBUMI_DEPLOYED_AT`.
@@ -47,12 +47,12 @@ Log in as the deploy user (not root) and run:
 curl -fsSL https://server.shibumistack.dev/install | bash
 ```
 
-The bootstrap installs Bun if missing, verifies host prerequisites, stages the pinned release under `~/.local/share/shibumi-server/releases/0.14.0`, writes mode-`0600` config and secrets, installs the systemd user service, and places `shis` in `~/.local/bin` (plus a symlink in `/usr/local/bin` so non-interactive SSH sessions find it).
+The bootstrap installs Bun if missing, verifies host prerequisites, stages the pinned release under `~/.local/share/shibumi-server/releases/0.16.0`, writes mode-`0600` config and secrets, installs the systemd user service, and places `shis` in `~/.local/bin` (plus a symlink in `/usr/local/bin` so non-interactive SSH sessions find it).
 
 For unattended setup:
 
 ```bash
-bunx --bun shibumi-server@0.14.0 init
+bunx --bun shibumi-server@0.16.0 init
 shis add example.com \
   --repository github:owner/repository \
   --checkout /srv/shibumi/apps/example-com \

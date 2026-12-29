@@ -75,6 +75,9 @@ shibumistack.dev is the canonical source for shared artifacts; when it publishes
 
 ## Gotchas
 
+- `src/monitor.ts` watches automatic restart deltas in `serve`. User systemd `NRestarts` can climb while Podman reports zero. Never count lifetime totals or treat an absent container as recovered. Use `com.docker.compose.service` for standalone podman-compose; `io.podman.compose.service` can be absent.
+- Check the configured Compose provider, not just `PATH`. Absolute registrations can keep using pre-1.5.0 podman-compose after an upgrade. HTTP success alone does not verify the container health command.
+
 - `caddy validate` can create missing logs for any imported site. Run validation and reload (including rollback) as `caddy` via `runuser`, never as root. For manual checks use `sudo -u caddy caddy validate --config /etc/caddy/Caddyfile`.
 
 - The real Podman integration fixture uses fully qualified `docker.io/oven/bun:alpine` so it works without host short-name aliases or registry-search config. This keeps the same floating official Bun image; do not replace it with a Docker-to-Podman alias workaround. Its logger prints deployment failures rather than hiding the cause behind a final HTTP connection error.

@@ -15,7 +15,7 @@ Ship checks committed work
   → the server fetches the exact commit
   → Podman verifies image labels, Git tree, tag, and platform
   → Podman replaces the app container
-  → shibumi-server checks the loopback health endpoint
+  → shibumi-server checks loopback HTTP and Podman health
   → Podman keeps two successful images and prunes dangling data
 ```
 
@@ -65,7 +65,7 @@ Docker Compose builds for the server's platform, such as `linux/arm64`. A Compos
 
 The server accepts stdin only for a registered prebuilt app. It checks archive size against free disk and the configured floor, removes any older copy of that tag, loads it with rootless Podman, then verifies labels, tag, and platform. After fetching the signed commit, it resolves the Git tree and requires it to match the image label. Upload must finish before Git push.
 
-After webhook verification and fetch, Shibumi validates Compose with the image override, tags the upload as the app runtime image, and starts with `--no-build`. The server does not run app tests. A webhook `build` deploy only builds and ships; to gate it on tests, use CI or add `RUN bun test` to the Dockerfile's `build` stage. Failed startup or health restores the previous runtime image. Successful retention removes the temporary upload tag. Server-side builds remain available for manual registrations.
+After webhook verification and fetch, Shibumi validates Compose with the image override, tags the upload as the app runtime image, and starts with `--no-build`. The server does not run app tests. A webhook `build` deploy only builds and ships; to gate it on tests, use CI or add `RUN bun test` to the Dockerfile's `build` stage. The configured Compose provider is checked before replacement. Once HTTP responds, the running service must also pass its Podman health check if it has one. A pending check can run immediately rather than waiting for its scheduled interval. Failed startup or health restores the previous runtime image. The receiver continues to [monitor container health and automatic restarts](operations.md#container-alerts) after deployment. Successful retention removes the temporary upload tag. Server-side builds remain available for manual registrations.
 
 ## Resource guards
 

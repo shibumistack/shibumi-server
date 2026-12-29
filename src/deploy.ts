@@ -11,6 +11,7 @@ import {
   loadAppEnv,
   retryBudgetSummary,
   runChecked,
+  verifyCompose,
   waitForHealth,
   type DeployDependencies,
   type DeployMetadata,
@@ -112,6 +113,7 @@ export async function deploy(
   }
 
   let { executable: composeExecutable, compose, options } = invocation;
+  await verifyCompose(app, dependencies.runner);
   // podman-compose does not support `config --quiet`; capture stdout instead.
   await runChecked(dependencies, "config", composeExecutable, [...compose, "config"], { ...options, capture: true });
   if (app.deploymentMode === "build") {

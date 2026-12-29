@@ -101,6 +101,16 @@ describe("interactive setup", () => {
       .toEqual({ healthy: false, detail: "unreachable" });
   });
 
+  test("fresh setup reports affected podman-compose behind the podman wrapper", async () => {
+    const runner = new RequirementRunner();
+    const run = runner.run.bind(runner);
+    runner.run = async (command, args) => args[0] === "compose"
+      ? { exitCode: 0, stdout: "podman-compose version 1.4.0\npodman version 5.4.2", stderr: "" }
+      : run(command, args);
+    const issues = await setupRequirementIssues(command => `/usr/bin/${command}`, runner);
+    expect(issues[0]).toContain("podman-compose >=1.5.0");
+  });
+
   test("checks rootless Podman and the systemd user session", async () => {
     const available = (command: string) => `/usr/bin/${command}`;
     expect(await setupRequirementIssues(available, new RequirementRunner())).toEqual([]);

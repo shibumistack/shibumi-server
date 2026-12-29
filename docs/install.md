@@ -8,7 +8,7 @@ Run the installer on the Linux account that will own your deployments.
 - Git
 - Caddy
 - rootless Podman
-- Podman Compose through `podman compose` or `podman-compose`
+- `podman compose` or standalone `podman-compose`. The Python `podman-compose` provider must be 1.5.0 or newer, even behind `podman compose`.
 - a systemd user session
 
 The installer adds Bun if it is missing. On macOS or Windows, SSH into the Linux server first. Enter SSH and sudo passwords in your terminal, never on a website.
@@ -74,6 +74,7 @@ Already have a hardened server with key-only SSH? Skip ahead.
    ```sh
    sudo apt update
    sudo apt install -y git podman podman-compose
+   podman-compose version
    ```
 
    Caddy comes from its own repository; follow the [official install steps](https://caddyserver.com/docs/install#debian-ubuntu-raspbian).
@@ -87,6 +88,8 @@ Already have a hardened server with key-only SSH? Skip ahead.
 ```sh
 curl -fsSL https://server.shibumistack.dev/install | bash
 ```
+
+If the distro supplies `podman-compose` below 1.5.0, install a newer provider before setup. Older versions can convert exec-form `CMD` health checks to shell commands, which fail in images without `/bin/sh`. Check `podman compose version` as well. On existing hosts, check each `composeCommand` in `~/.config/shibumi-server/config.json`: an absolute path bypasses `PATH`. Setup, registration, deployment and rollback reject known affected versions without changing the configured provider.
 
 The installer checks the host before writing anything. It finds a working Compose command, installs one exact npm version from its production lockfile, and disables lifecycle scripts. It adds both command names:
 

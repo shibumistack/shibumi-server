@@ -73,6 +73,20 @@ shis uninstall --purge
 
 Purge asks a stronger confirmation and also removes config and webhook secrets. Automation must pass `--purge --yes` explicitly.
 
+## Container alerts
+
+While `shis serve` runs, it samples the registered Compose project and service for each app about every 30 seconds. It reads rootless Podman restart counts and user systemd `NRestarts` for `app@<container>.service` and `container-<container>.service`. The fourth automatic restart within ten minutes or two minutes of continuous `unhealthy` status opens one incident per app. A new container starts a fresh count. Manual starts and counter resets do not add restarts. Missing or stopped containers do not count as recovery.
+
+The receiver logs transitions to the user journal and saves state in `status/.monitor.json` (mode `0600`). Recovery requires two minutes running healthy after the restart window clears. Monitoring does not restart or stop anything. It does not cover unregistered services, host outages or a stopped receiver.
+
+To receive notifications outside the journal, set `SHIS_ALERT_WEBHOOK=https://example.com/alerts` in `~/.config/shibumi-server/secrets.env` and restart the receiver during a maintenance window. Use an HTTPS endpoint that accepts JSON POSTs and returns a 2xx response. No redirects are followed. Failed deliveries retry after five minutes while the event is current.
+
+```json
+{"host":"example","events":[{"app":"example-com","event":"restart-loop"}]}
+```
+
+Event names are `restart-loop`, `unhealthy` and `recovered`.
+
 ## Service logs
 
 ```sh

@@ -8,6 +8,7 @@ import { createClientConfig, readWebhookSecret } from "./client-config";
 import { formatHelp, parseCliArgs, shouldOfferCheckoutReplacement } from "./cli-args";
 import { loadConfig, validateSecrets } from "./config";
 import { addApp, ensurePathIntegration, GitCheckoutManager, enablePrebuiltApp, initializeInstallation, installationPaths, setDeploymentMode, uninstallInstallation } from "./install";
+import { startMonitor } from "./monitor";
 import { WebhookService } from "./server";
 import { DeploymentStatusStore } from "./status";
 import { DeploymentHistoryStore } from "./history";
@@ -82,7 +83,9 @@ async function serve(configPath: string, statusDirectory: string): Promise<void>
   });
 
   console.log(`shibumi-server listening on ${server.hostname}:${server.port}`);
+  const stopMonitor = startMonitor(config, `${statusDirectory}/.monitor.json`);
   const shutdown = async () => {
+    stopMonitor();
     console.log("shibumi-server stopping");
     server.stop(false);
     await service.waitForIdle();

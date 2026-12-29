@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { BunCommandRunner, type CommandRunner } from "./deploy";
+import { BunCommandRunner, composeAvailable, DeploymentError, type CommandRunner } from "./runtime";
 import { appIdForDomain, installationPaths } from "./install";
 
 type WhichCommand = (command: string) => string | null;
@@ -18,12 +18,6 @@ export function findCommand(
   if (resolved) return resolved;
   const local = join(home, ".local", "bin", command);
   return existsSync(local) ? local : null;
-}
-
-async function composeAvailable(command: string[], runner: CommandRunner): Promise<boolean> {
-  const [executable, ...prefix] = command;
-  const result = await runner.run(executable, [...prefix, "version"], { capture: true, timeoutMs: 10_000 });
-  return !result.timedOut && result.exitCode === 0;
 }
 
 export async function resolveComposeCommand(
@@ -69,8 +63,8 @@ export async function setupRequirementIssues(
     } else {
       try {
         await resolveComposeCommand(undefined, which, runner);
-      } catch {
-        issues.push("Podman Compose is not installed or usable (install podman-compose, then run podman-compose version)");
+      } catch (error) {
+        issues.push(error instanceof DeploymentError ? error.message : "Podman Compose is not installed or usable (install podman-compose, then run podman-compose version)");
       }
     }
   }

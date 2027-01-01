@@ -14,29 +14,9 @@
 
 import { cancel, confirm, intro, isCancel, log, outro, select, spinner as animatedSpinner, text } from "@clack/prompts";
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
 import { createConnection } from "node:net";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-
-const root = process.cwd();
-const configPath = join(root, "shibumi-server.json");
-const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const SSH_TARGET = /^(?!-)[A-Za-z0-9_.@:-]+$/;
-const SERVER_HOSTNAME = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
-const COMMIT = /^[a-f0-9]{40}$/;
-const SERVER_CLI = "~/.local/bin/shibumi-server";
-const LATEST_SOURCE = "https://shibumistack.dev/ship/latest.ts";
-const CURRENT_SOURCE = "https://shibumistack.dev/ship/v52.ts";
-let sshControlDirectory: string | undefined;
-let sshControlTarget: string | undefined;
-
-export function supportsTerminalColor(env: NodeJS.ProcessEnv = process.env, isTTY = Boolean(process.stdout.isTTY)): boolean {
-  return isTTY && !("NO_COLOR" in env) && env.TERM !== "dumb";
-}
-
-const accent = (value: string) => supportsTerminalColor()
-  ? `\x1b[38;5;208m${value}\x1b[0m`
-  : value;
 
 interface ClientConfig {
   version: 1;
@@ -112,143 +92,23 @@ export interface StaticSiteConfig {
   spa: boolean;
 }
 
-let options: ShipOptions = { setup: false, update: false, rollback: false, logs: false, status: false, dev: false, webhook: false, off: false, rebuild: false, yes: false, interactive: false, publicRepo: false, staticSite: false, spa: false };
-let agentRun = false;
+const root = process.cwd();
 
-export function isAgentExecution(env: NodeJS.ProcessEnv = process.env, stdinTTY = Boolean(process.stdin.isTTY), stdoutTTY = Boolean(process.stdout.isTTY)): boolean {
-  return !stdinTTY || !stdoutTTY || env.PI_CODING_AGENT === "true" || env.CLAUDECODE === "1"
-    || Object.keys(env).some((key) => /^(?:CODEX_|CURSOR_AGENT|AIDER_)/.test(key));
-}
+const configPath = join(root, "shibumi-server.json");
 
-export function shouldAnimateProgress(agentExecution: boolean, stdoutTTY: boolean): boolean {
-  return !agentExecution && stdoutTTY;
-}
+const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-type ShipSpinner = {
-  start(message?: string): void;
-  message(message?: string): void;
-  stop(message?: string, code?: number): void;
-};
+const SSH_TARGET = /^(?!-)[A-Za-z0-9_.@:-]+$/;
 
-function spinner(): ShipSpinner {
-  if (shouldAnimateProgress(agentRun, Boolean(process.stdout.isTTY))) {
-    // Clack 1.x split error stops into error(); 0.7 (pinned by older installers)
-    // only has stop(message, code). Support both at runtime.
-    const animated = animatedSpinner() as ShipSpinner & { error?: (message?: string) => void };
-    return {
-      start: (message) => animated.start(message),
-      message: (message) => animated.message(message),
-      stop: (message, code) => code && typeof animated.error === "function"
-        ? animated.error(message)
-        : animated.stop(message, code),
-    };
-  }
-  const write = (message?: string, error = false) => {
-    if (message) (error ? process.stderr : process.stdout).write(`${message}\n`);
-  };
-  return {
-    start: (message) => write(message),
-    message: (message) => write(message),
-    stop: (message, code) => write(message, Boolean(code)),
-  };
-}
+const SERVER_HOSTNAME = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
 
-export function parseShipArgs(args: string[]): ShipOptions {
-  const parsed: ShipOptions = { setup: false, update: false, rollback: false, logs: false, status: false, dev: false, webhook: false, off: false, rebuild: false, yes: false, interactive: false, publicRepo: false, staticSite: false, spa: false };
-  for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
-    if (argument === "--") continue;
-    if (argument === "--setup") parsed.setup = true;
-    else if (argument === "--update") parsed.update = true;
-    else if (argument === "--rollback") parsed.rollback = true;
-    else if (argument === "--logs") parsed.logs = true;
-    else if (argument === "--status") parsed.status = true;
-    else if (argument === "--dev") parsed.dev = true;
-    else if (argument === "--webhook") parsed.webhook = true;
-    else if (argument === "--off") parsed.off = true;
-    else if (argument === "--rebuild") parsed.rebuild = true;
-    else if (argument === "--yes" || argument === "-y") parsed.yes = true;
-    else if (argument === "--interactive") parsed.interactive = true;
-    else if (argument === "--public") parsed.publicRepo = true;
-    else if (argument === "--static") parsed.staticSite = true;
-    else if (argument === "--spa") parsed.spa = true;
-    else if (argument === "--no-spa") parsed.noSpa = true;
-    else if (argument === "--runtime") parsed.runtime = true;
-    else if (argument === "-f" || argument === "--follow") parsed.follow = true;
-    else if (argument === "--tail") {
-      const value = args[index + 1];
-      if (!value || !/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 2_000) {
-        throw new Error("--tail must be an integer between 1 and 2000");
-      }
-      parsed.tail = Number(value);
-      index += 1;
-    }
-    else if (argument === "--server" || argument === "--domain" || argument === "--output-dir" || argument === "--build-script") {
-      const value = args[index + 1];
-      if (!value || value.startsWith("-")) throw new Error(`${argument} requires a value`);
-      if (argument === "--server") parsed.server = value;
-      else if (argument === "--domain") parsed.domain = value;
-      else if (argument === "--output-dir") parsed.outputDir = value;
-      else parsed.buildScript = value;
-      index += 1;
-    } else throw new Error(`unknown ship option: ${argument}`);
-  }
-  if ([parsed.setup, parsed.update, parsed.rollback, parsed.logs, parsed.status, parsed.dev, parsed.webhook].filter(Boolean).length > 1) throw new Error("choose only one ship action");
-  if (parsed.rebuild && (parsed.setup || parsed.update || parsed.rollback || parsed.logs || parsed.status || parsed.dev || parsed.webhook)) throw new Error("--rebuild applies only to shipping");
-  if (parsed.off && !parsed.webhook) throw new Error("--off requires --webhook");
-  if ((parsed.runtime || parsed.follow || parsed.tail !== undefined) && !parsed.logs) throw new Error("--runtime, --follow, and --tail require --logs");
-  if ((parsed.follow || parsed.tail !== undefined) && !parsed.runtime) throw new Error("--follow and --tail require --runtime");
-  if (parsed.interactive && !parsed.setup) throw new Error("--interactive requires --setup");
-  if (parsed.publicRepo && !parsed.setup) throw new Error("--public requires --setup");
-  if (parsed.interactive && parsed.yes) throw new Error("--interactive and --yes are mutually exclusive");
-  if (parsed.spa && parsed.noSpa) throw new Error("--spa and --no-spa are mutually exclusive");
-  if ((parsed.staticSite || parsed.outputDir || parsed.buildScript || parsed.spa || parsed.noSpa) && !parsed.setup) throw new Error("--static, --output-dir, --build-script, and --spa require --setup");
-  if ((parsed.outputDir || parsed.buildScript || parsed.spa || parsed.noSpa) && !parsed.staticSite) throw new Error("--output-dir, --build-script, and --spa require --static");
-  if (parsed.outputDir) {
-    const problem = staticOutputDirProblem(parsed.outputDir);
-    if (problem) throw new Error(problem);
-  }
-  if (parsed.buildScript && !/^[A-Za-z0-9][A-Za-z0-9:_-]*$/.test(parsed.buildScript)) throw new Error("--build-script must be a package.json script name");
-  if (parsed.server && !SSH_TARGET.test(parsed.server)) throw new Error("--server must be an SSH host or user@host without spaces");
-  if (parsed.domain && !DOMAIN.test(parsed.domain)) throw new Error("--domain must be a lowercase public hostname");
-  return parsed;
-}
+const COMMIT = /^[a-f0-9]{40}$/;
 
-export function stripDockerDesktopLinks(value: string): string {
-  return value.split(/\r?\n/).filter((line) => !/docker-desktop:\/\//i.test(line)).join("\n");
-}
+const SERVER_CLI = "~/.local/bin/shibumi-server";
 
-export function dockerCredentialHelpers(value: unknown): string[] {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-  const config = value as Record<string, unknown>;
-  const helpers = new Set<string>();
-  if (typeof config.credsStore === "string" && config.credsStore) helpers.add(config.credsStore);
-  if (config.credHelpers && typeof config.credHelpers === "object" && !Array.isArray(config.credHelpers)) {
-    for (const helper of Object.values(config.credHelpers)) if (typeof helper === "string" && helper) helpers.add(helper);
-  }
-  return [...helpers];
-}
+const LATEST_SOURCE = "https://shibumistack.dev/ship/latest.ts";
 
-export function removeDockerCredentialHelper(value: Record<string, unknown>, helper: string): void {
-  if (value.credsStore === helper) delete value.credsStore;
-  if (!value.credHelpers || typeof value.credHelpers !== "object" || Array.isArray(value.credHelpers)) return;
-  const helpers = value.credHelpers as Record<string, unknown>;
-  for (const [registry, configured] of Object.entries(helpers)) if (configured === helper) delete helpers[registry];
-  if (Object.keys(helpers).length === 0) delete value.credHelpers;
-}
-
-export function formatDuration(milliseconds: number): string {
-  const seconds = Math.max(1, Math.round(milliseconds / 1_000));
-  if (seconds < 60) return `${seconds} second${seconds === 1 ? "" : "s"}`;
-  const minutes = Math.floor(seconds / 60);
-  const remainder = seconds % 60;
-  return `${minutes} minute${minutes === 1 ? "" : "s"}${remainder ? ` ${remainder} second${remainder === 1 ? "" : "s"}` : ""}`;
-}
-
-export function latestDeployDuration(history: HistoryEntry[]): number | undefined {
-  return [...history].reverse().find((entry) => entry.kind === "webhook" && entry.state === "succeeded"
-    && Number.isInteger(entry.durationMs) && entry.durationMs! > 0)?.durationMs;
-}
+const CURRENT_SOURCE = "https://shibumistack.dev/ship/v53.ts";
 
 interface ClientSettings {
   version: 1;
@@ -320,184 +180,45 @@ async function rememberSshTarget(hostname: string, sshTarget: string): Promise<v
   log.success(`Saved server ${sshTarget} in ${path}`);
 }
 
-function planSetup(): boolean {
-  return !options.interactive && !options.yes && !agentRun
-    && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
-}
-
-async function approve(message: string): Promise<boolean> {
-  if (options.yes || agentRun) return true;
-  const accepted = await confirm({ message, initialValue: true });
-  return !isCancel(accepted) && accepted;
-}
-
-// Setup asks two questions, shows the plan, and runs it on one confirm. That
-// confirm answers exactly the steps the plan enumerated and nothing else:
-// anything the plan never named keeps asking for itself, including the GitHub
-// sign-in (it opens a browser) and the Caddy cutover (it moves public
-// traffic). `--setup --interactive` restores the per-step gates.
-let planApproved = false;
-
-async function approvePlanned(message: string): Promise<boolean> {
-  return planApproved ? true : approve(message);
-}
-
-function explain(title: string, message: string): void {
-  log.info(`${title}\n${message}`);
-}
-
-// Run argument arrays directly. Avoiding a shell keeps repository and SSH input
-// from becoming executable command text.
-async function run(args: string[], options: {
-  input?: string;
-  inputFile?: string;
-  cwd?: string;
-  inherit?: boolean;
-  allowFailure?: boolean;
-} = {}): Promise<Result> {
-  const inherit = options.inherit ?? false;
-  const child = Bun.spawn(args, {
-    cwd: options.cwd ?? root,
-    stdin: options.inputFile ? Bun.file(options.inputFile) : options.input === undefined ? (inherit ? "inherit" : "ignore") : "pipe",
-    stdout: inherit ? "inherit" : "pipe",
-    stderr: inherit ? "inherit" : "pipe",
-  });
-  if (options.input !== undefined) {
-    if (!child.stdin || typeof child.stdin === "number") throw new Error("cannot open command input");
-    child.stdin.write(options.input);
-    child.stdin.end();
-  }
-  const [exitCode, stdout, stderr] = await Promise.all([
-    child.exited,
-    inherit ? Promise.resolve("") : new Response(child.stdout).text(),
-    inherit ? Promise.resolve("") : new Response(child.stderr).text(),
-  ]);
-  if (exitCode !== 0 && !options.allowFailure) throw new Error(stripDockerDesktopLinks(stderr).trim() || `${args[0]} exited with ${exitCode}`);
-  return { exitCode, stdout, stderr };
-}
-
-async function git(...args: string[]): Promise<string> {
-  return (await run(["git", ...args])).stdout.trim();
-}
-
-const setupFiles = ["package.json", "bun.lock", "scripts/ship.ts", "shibumi-server.json"];
-
-type SetupCommit = "none" | "committed" | "declined";
-
-async function offerSetupCommit(config: ClientConfig): Promise<SetupCommit> {
-  const changed: string[] = [];
-  for (const file of setupFiles) {
-    const status = await run(["git", "status", "--porcelain", "--", file]);
-    if (status.stdout.trim()) changed.push(file);
-  }
-  if (changed.length === 0) return "none";
-  const updateOnly = changed.length === 1 && changed[0] === "scripts/ship.ts";
-  if (await githubBranchIsProtected(config)) {
-    log.warn(`Branch ${config.branch} is protected. Ship will not commit setup changes directly.\nNext: git switch -c shibumi/setup, commit the Shibumi files, then open a pull request.`);
-    return "declined";
-  }
-  const trackedConfig = (await run(["git", "ls-files", "--error-unmatch", "shibumi-server.json"], { allowFailure: true })).exitCode === 0;
-  if (!await approvePlanned(updateOnly ? "Commit ship client update now?" : "Commit deployment setup now?")) return "declined";
-  await run(["git", "add", "--", ...changed]);
-  await run(["git", "commit", "--only", "-m", trackedConfig ? "Update Shibumi deployment" : "Add Shibumi deployment", "--", ...changed], { inherit: true });
-  log.success(updateOnly ? "Committed ship client update" : "Committed Shibumi deployment setup");
-  return "committed";
-}
-
 // Double literal hyphens before replacing dots so different domains cannot
 // collapse to the same server app ID.
 export function appIdForDomain(domain: string): string {
   return domain.replaceAll("-", "--").replaceAll(".", "-");
 }
 
-export function terminalHistory(entries: HistoryEntry[], commit: string): HistoryEntry | undefined {
-  return entries.findLast((entry) => entry.commit === commit && ["succeeded", "failed"].includes(entry.state ?? ""));
-}
-
-export function canFollowDeployment(status: Pick<DeployStatus, "commit" | "state"> | undefined, commit: string): boolean {
-  return status?.commit === commit && ["accepted", "running", "succeeded"].includes(status.state ?? "");
-}
-
-export function shouldTriggerRedeploy(trigger: ClientConfig["trigger"], ahead: number): boolean {
-  return trigger === "ship" || ahead === 0;
-}
-
-export function protectedPushBlocked(value: unknown, login?: string, admin = false): boolean | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const protection = value as {
-    enforce_admins?: { enabled?: unknown };
-    required_pull_request_reviews?: {
-      bypass_pull_request_allowances?: { users?: Array<{ login?: unknown }> };
-    } | null;
-  };
-  const reviews = protection.required_pull_request_reviews;
-  if (!reviews) return false;
-  const bypassed = login && reviews.bypass_pull_request_allowances?.users
-    ?.some((user) => user.login === login);
-  if (bypassed || (admin && protection.enforce_admins?.enabled === false)) return false;
-  return true;
-}
-
-const branchProtection = new Map<string, boolean | undefined>();
-
-async function githubBranchIsProtected(config: ClientConfig): Promise<boolean> {
-  const repository = config.repository.slice("github:".length);
-  const key = `${repository}#${config.branch}`;
-  if (!branchProtection.has(key)) {
-    const endpoint = `repos/${repository}/branches/${encodeURIComponent(config.branch)}/protection`;
-    try {
-      if (Bun.which("gh")) {
-        const details = await run(["gh", "api", endpoint], { allowFailure: true });
-        if (details.exitCode === 0) {
-          const protection: unknown = JSON.parse(details.stdout);
-          if (protectedPushBlocked(protection) === false) branchProtection.set(key, false);
-          else {
-            const [viewer, repo] = await Promise.all([
-              run(["gh", "api", "user", "--jq", ".login"], { allowFailure: true }),
-              run(["gh", "api", `repos/${repository}`, "--jq", ".permissions.admin"], { allowFailure: true }),
-            ]);
-            branchProtection.set(key, protectedPushBlocked(
-              protection,
-              viewer.exitCode === 0 ? viewer.stdout.trim() : undefined,
-              repo.exitCode === 0 && repo.stdout.trim() === "true",
-            ));
-          }
-        }
-      }
-      if (!branchProtection.has(key)) {
-        const response = await fetch(`https://api.github.com/${endpoint}`, {
-          headers: { Accept: "application/vnd.github+json", "User-Agent": "shibumi-ship" },
-          signal: AbortSignal.timeout(5_000),
-        });
-        branchProtection.set(key, response.status === 404 ? false : response.ok ? protectedPushBlocked(await response.json()) : undefined);
-      }
-    } catch {
-      branchProtection.set(key, undefined);
-    }
-  }
-  return branchProtection.get(key) === true;
-}
-
 export function deploymentModeForTrigger(trigger: ClientConfig["trigger"]): ClientConfig["deploymentMode"] {
   return trigger === "ship" ? "prebuilt" : "build";
 }
 
-export function repositoryFromRemote(remote: string): string {
-  const match = /github\.com[/:]([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(remote);
-  if (!match) throw new Error("origin must be a GitHub repository");
-  return match[1];
+// Treat downloaded and committed JSON as untrusted input. Derived fields must
+// agree with the domain before any value reaches GitHub, Git, or SSH.
+export function validateConfig(value: unknown): ClientConfig {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("shibumi-server.json must be an object");
+  const config = value as Partial<ClientConfig>;
+  if (config.version !== 1 || config.provider !== "shibumi-server" || typeof config.domain !== "string" || !DOMAIN.test(config.domain)
+    || typeof config.appId !== "string" || config.appId !== appIdForDomain(config.domain)
+    || typeof config.repository !== "string" || !/^github:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(config.repository)
+    || typeof config.branch !== "string" || !/^[A-Za-z0-9._/-]+$/.test(config.branch)
+    || typeof config.webhookUrl !== "string" || config.webhookUrl !== `https://${config.domain}/hooks/github/${config.appId}`
+    || typeof config.service !== "string" || typeof config.port !== "number" || !Number.isInteger(config.port) || config.port < 1024 || config.port > 65_535
+    || typeof config.healthPath !== "string" || typeof config.cutoverRequired !== "boolean"
+    || (config.deploymentMode !== undefined && config.deploymentMode !== "build" && config.deploymentMode !== "prebuilt")
+    || (config.trigger !== undefined && config.trigger !== "ship" && config.trigger !== "github-push")
+    || (config.platform !== undefined && !/^linux\/(?:arm64|amd64)$/.test(config.platform))
+    || (config.deploymentMode === "prebuilt" && config.platform === undefined)
+    || !config.server || typeof config.server.hostname !== "string") {
+    throw new Error("shibumi-server.json is invalid");
+  }
+  return { ...config, deploymentMode: config.deploymentMode ?? "build", trigger: config.trigger ?? "ship" } as ClientConfig;
 }
 
-// Infer safe defaults from owned project files. Interactive server setup still
-// previews these values before changing Caddy, systemd, or server config.
-export function setupDomain(explicit: string | undefined, configured: string | undefined, inferred: string | undefined): string | undefined {
-  return explicit ?? configured ?? inferred;
-}
-
-export function domainFromProject(packageName: unknown, compose: string): string | undefined {
-  if (typeof packageName === "string" && DOMAIN.test(packageName)) return packageName;
-  const siteUrlDomain = /^\s*(?:-\s*)?SITE_URL(?:=|:\s*)["']?https:\/\/([^/:\s"']+)/m.exec(compose)?.[1]?.toLowerCase();
-  return siteUrlDomain && DOMAIN.test(siteUrlDomain) ? siteUrlDomain : undefined;
+async function readConfig(): Promise<ClientConfig | undefined> {
+  try {
+    return validateConfig(JSON.parse(await readFile(configPath, "utf8")));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
 }
 
 function composeCandidates(files: string[]): string[] {
@@ -550,226 +271,6 @@ data
 *.log
 `,
   };
-}
-
-// ── Static output shipping ─────────────────────────────────────────────
-// Static params live as labels in the committed compose file, so they ride
-// the git archive into every build context and survive the server-downloaded
-// shibumi-server.json rewrite. Builds always run on the user's machine (their
-// toolchain: Ruby, Node, anything); the image never contains a build stage.
-
-const STATIC_OUTPUT_DIRS = ["dist", "public", "build", "out", "_site"];
-const BUSYBOX_IMAGE = "busybox:1.37-musl@sha256:fc6dddc4c44b1bfe37f41cae8e67d1693828e8f42a91862816d7953e2c9d3f23";
-const STATIC_SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
-const BUILD_SCRIPT_NAME = /^[A-Za-z0-9][A-Za-z0-9:_-]*$/;
-
-export function staticOutputDirProblem(value: string): string | undefined {
-  if (!value) return "output directory is required";
-  if (value.startsWith("/") || value.includes("\\") || /^[A-Za-z]:/.test(value)) return `output directory must be relative to the project root, got ${value}`;
-  const segments = value.split("/");
-  if (segments.some((segment) => !STATIC_SEGMENT.test(segment) || segment.endsWith(".") || segment === ".." )) {
-    return `output directory segments must be plain names (letters, digits, ".", "_", "-"), got ${value}`;
-  }
-  return undefined;
-}
-
-// Walk the first service's labels block structurally instead of regex-scanning
-// raw YAML, so label-shaped text inside block scalars or other services can
-// never masquerade as static configuration.
-export function staticConfigFromCompose(compose: string): StaticSiteConfig | undefined {
-  const values: Record<string, string> = {};
-  let inServices = false;
-  let serviceCount = 0;
-  let inLabels = false;
-  for (const line of compose.split("\n")) {
-    if (/^\S/.test(line)) {
-      inServices = /^services:\s*$/.test(line);
-      inLabels = false;
-      continue;
-    }
-    if (!inServices) continue;
-    if (/^ {2}\S/.test(line)) {
-      serviceCount += 1;
-      inLabels = false;
-      continue;
-    }
-    if (serviceCount !== 1) continue;
-    if (/^ {4}labels:\s*$/.test(line)) {
-      inLabels = true;
-      continue;
-    }
-    if (/^ {4}\S/.test(line)) {
-      inLabels = false;
-      continue;
-    }
-    if (!inLabels) continue;
-    const match = /^ {6}dev\.shibumistack\.static\.(output|build|spa): "?([^"]*)"?\s*$/.exec(line);
-    if (match) values[match[1]!] = match[2]!;
-  }
-  if (values.output === undefined) return undefined;
-  const problem = staticOutputDirProblem(values.output);
-  if (problem) throw new Error(`compose static labels are invalid: ${problem}`);
-  if (values.build !== undefined && !BUILD_SCRIPT_NAME.test(values.build)) throw new Error("compose static build label must be a package.json script name");
-  return { outputDir: values.output, buildScript: values.build || undefined, spa: values.spa === "true" };
-}
-
-export function staticHttpdConf(has404: boolean): string {
-  return [
-    ...(has404 ? ["E404:404.html"] : []),
-    "I:index.html",
-    ".md:text/plain",
-    ".txt:text/plain",
-    ".json:application/json",
-    ".xml:application/xml",
-    ".svg:image/svg+xml",
-    ".webp:image/webp",
-    ".avif:image/avif",
-    ".woff2:font/woff2",
-    "",
-  ].join("\n");
-}
-
-// SPA fallback needs unknown paths answered with index.html and status 200,
-// which BusyBox httpd cannot do; those sites get a small owned Bun server.
-export function staticServerSource(outputDir: string): string {
-  return `// Owned static file server for SPA fallback, generated by ship:setup.
-// Serves ${JSON.stringify(outputDir)} and answers unknown paths with index.html (200).
-import { join, normalize } from "node:path";
-
-const ROOT = ${JSON.stringify(`/www`)};
-const server = Bun.serve({
-  port: 9001,
-  async fetch(request) {
-    if (request.method !== "GET" && request.method !== "HEAD") return new Response("Not found", { status: 404 });
-    let pathname;
-    try {
-      pathname = decodeURIComponent(new URL(request.url).pathname);
-    } catch {
-      return new Response("Bad request", { status: 400 });
-    }
-    const safe = normalize(pathname).replaceAll("\\\\", "/");
-    if (safe.includes("..")) return new Response("Not found", { status: 404 });
-    const candidate = safe.endsWith("/") ? join(ROOT, safe, "index.html") : join(ROOT, safe);
-    if (!candidate.startsWith(ROOT)) return new Response("Not found", { status: 404 });
-    const file = Bun.file(candidate);
-    if (await file.exists()) return new Response(file);
-    return new Response(Bun.file(join(ROOT, "index.html")));
-  },
-});
-console.log(\`Serving \${ROOT} on http://localhost:\${server.port}\`);
-process.on("SIGTERM", () => { void server.stop().then(() => process.exit(0)); });
-process.on("SIGINT", () => { void server.stop().then(() => process.exit(0)); });
-`;
-}
-
-export function staticComposeLabels(config: StaticSiteConfig): string {
-  return [
-    `      dev.shibumistack.static.output: ${JSON.stringify(config.outputDir)}`,
-    ...(config.buildScript ? [`      dev.shibumistack.static.build: ${JSON.stringify(config.buildScript)}`] : []),
-    `      dev.shibumistack.static.spa: "${config.spa}"`,
-  ].join("\n");
-}
-
-export function staticDeploymentFileTemplates(config: StaticSiteConfig): Record<string, string> {
-  const dockerfile = config.spa
-    ? `FROM oven/bun:alpine
-WORKDIR /app
-COPY ${config.outputDir} /www
-COPY scripts/static-server.ts ./static-server.ts
-USER bun
-EXPOSE 9001
-CMD ["bun", "static-server.ts"]
-`
-    : `FROM ${BUSYBOX_IMAGE} AS busybox
-
-FROM scratch
-COPY --from=busybox /bin/busybox /busybox
-COPY --chown=65534:65534 ${config.outputDir} /www
-USER 65534:65534
-EXPOSE 9001
-ENTRYPOINT ["/busybox", "httpd", "-f", "-p", "9001", "-h", "/www", "-c", "/www/httpd.conf"]
-`;
-  const healthcheck = config.spa
-    ? `["CMD", "bun", "-e", "fetch('http://127.0.0.1:9001/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]`
-    : `["CMD", "/busybox", "wget", "-q", "-T", "5", "-O", "/dev/null", "http://127.0.0.1:9001/"]`;
-  return {
-    Dockerfile: dockerfile,
-    "compose.yaml": `services:
-  app:
-    build: .
-    ports:
-      - "127.0.0.1:\${SHIBUMI_PORT:-9001}:9001"
-    labels:
-${staticComposeLabels(config)}
-    restart: unless-stopped
-    healthcheck:
-      test: ${healthcheck}
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 5s
-    deploy:
-      resources:
-        limits:
-          cpus: "0.5"
-          memory: 128M
-`,
-    ".dockerignore": config.spa
-      ? `*\n!${config.outputDir}\n!scripts\nscripts/*\n!scripts/static-server.ts\n`
-      : `*\n!${config.outputDir}\n`,
-  };
-}
-
-// Runs inside the clean git-archive build context so the image only ever
-// contains output derived from the exact committed tree.
-export async function prepareStaticContext(context: string, config: StaticSiteConfig, execute: (args: string[], cwd: string) => Promise<Result>): Promise<void> {
-  const problem = staticOutputDirProblem(config.outputDir);
-  if (problem) throw new Error(problem);
-  const contextReal = await realpath(context);
-  const outputPath = resolve(contextReal, config.outputDir);
-
-  if (config.buildScript) {
-    if (!BUILD_SCRIPT_NAME.test(config.buildScript)) throw new Error("build script must be a package.json script name");
-    const packageJson = JSON.parse(await readFile(join(contextReal, "package.json"), "utf8")) as { scripts?: Record<string, unknown>; dependencies?: object; devDependencies?: object };
-    if (typeof packageJson.scripts?.[config.buildScript] !== "string") {
-      throw new Error(`package.json has no "${config.buildScript}" script.\n\nNext: restore the build script or run bun ship:setup again.`);
-    }
-    if (packageJson.dependencies || packageJson.devDependencies) {
-      const frozen = await Bun.file(join(contextReal, "bun.lock")).exists();
-      const install = await execute(frozen ? ["bun", "install", "--frozen-lockfile"] : ["bun", "install"], contextReal);
-      if (install.exitCode !== 0) throw new Error(`dependency install failed in the clean build context.\n\nNext: verify bun install succeeds from a fresh clone, then run bun ship.\n${install.stderr.trim()}`);
-    }
-    const build = await execute(["bun", "run", "--", config.buildScript], contextReal);
-    if (build.exitCode !== 0) throw new Error(`static build failed in the clean build context.\n\nNext: verify bun run ${config.buildScript} succeeds from a fresh clone, then run bun ship.\n${build.stderr.trim()}`);
-  }
-
-  // Ancestors must be real directories: a committed symlink such as
-  // dist -> /etc would otherwise resolve outside the clean context.
-  let walk = contextReal;
-  for (const segment of config.outputDir.split("/")) {
-    walk = join(walk, segment);
-    const entry = await lstat(walk).catch(() => undefined);
-    if (!entry) {
-      throw new Error(config.buildScript
-        ? `static output ${config.outputDir}/ is missing after the build.\n\nNext: verify the build writes ${config.outputDir}/, or run bun ship:setup with the correct --output-dir.`
-        : `static output ${config.outputDir}/ is not in the commit.\n\nNext: commit the built output, or run bun ship:setup with a --build-script.`);
-    }
-    if (entry.isSymbolicLink() || !entry.isDirectory()) throw new Error(`static output path ${config.outputDir} contains a symlink or non-directory at ${walk}.\n\nNext: use a real directory, then run bun ship.`);
-  }
-  if (await realpath(outputPath) !== outputPath || !outputPath.startsWith(contextReal + "/")) {
-    throw new Error("static output directory escapes the project root");
-  }
-
-  const listing = await execute(["find", outputPath, "-type", "l"], contextReal);
-  if (listing.exitCode !== 0) throw new Error(`symlink scan failed for ${config.outputDir}/.\n\nNext: verify the output directory is readable, then run bun ship.`);
-  if (listing.stdout.trim()) throw new Error(`static output contains symlinks, which the image cannot verify:\n${listing.stdout.trim()}\n\nNext: replace symlinks with real files, then run bun ship.`);
-  if (!await Bun.file(join(outputPath, "index.html")).exists()) {
-    throw new Error(`static output ${config.outputDir}/ has no index.html.\n\nNext: verify the build output, then run bun ship.`);
-  }
-  if (!config.spa) {
-    const has404 = await Bun.file(join(outputPath, "404.html")).exists();
-    await writeFile(join(outputPath, "httpd.conf"), staticHttpdConf(has404), { mode: 0o644 });
-  }
 }
 
 export function composeFileFromTracked(files: string[]): string {
@@ -864,64 +365,6 @@ async function decideDeployment(): Promise<DeploymentDecision> {
   return wantStatic ? { kind: "static", config: await staticDeploymentInputs() } : await serverDeploymentInputs();
 }
 
-// Everything that can refuse the deployment runs here, before the plan is
-// rendered: a bad output directory, a missing build script, uncommitted output
-// with no build, or files that would be overwritten.
-async function staticDeploymentInputs(): Promise<StaticSiteConfig> {
-  const scripts = ((await Bun.file(join(root, "package.json")).json().catch(() => ({}))) as { scripts?: Record<string, unknown> }).scripts;
-  let buildScript = options.buildScript;
-  if (buildScript && typeof scripts?.[buildScript] !== "string") {
-    throw new Error(`package.json has no "${buildScript}" script.\n\nNext: add it (for example "build": "jekyll build"), then run bun ship:setup again.`);
-  }
-  if (!buildScript && typeof scripts?.build === "string") buildScript = "build";
-
-  let outputDir = options.outputDir;
-  if (!outputDir) {
-    const detected: string[] = [];
-    for (const candidate of STATIC_OUTPUT_DIRS) {
-      if ((await stat(join(root, candidate)).catch(() => undefined))?.isDirectory()) detected.push(candidate);
-    }
-    if (agentRun || options.yes) {
-      if (detected.length === 1) outputDir = detected[0];
-      else throw new Error(`Static output directory could not be inferred.\n\nAgent: ask user which directory the build writes (${STATIC_OUTPUT_DIRS.join(", ")}, or custom), then run bun ship:setup -y --static --output-dir <dir>.`);
-    } else {
-      const answer = await text({
-        message: "Which directory holds the built site?",
-        placeholder: detected[0] ?? "dist",
-        defaultValue: detected[0] ?? "",
-        validate: (value) => value ? staticOutputDirProblem(value) : "Enter the build output directory",
-      });
-      if (isCancel(answer)) throw new Error("setup cancelled");
-      outputDir = answer;
-    }
-  }
-  const problem = staticOutputDirProblem(outputDir!);
-  if (problem) throw new Error(problem);
-
-  let spa = options.spa;
-  if (!spa && !options.noSpa && !agentRun && !options.yes) {
-    const answer = await confirm({ message: "Single-page app? (unknown paths serve index.html)", initialValue: false });
-    if (isCancel(answer)) throw new Error("setup cancelled");
-    spa = answer;
-  }
-
-  if (!buildScript) {
-    const tracked = await run(["git", "ls-files", "--", outputDir!], { allowFailure: true });
-    if (!tracked.stdout.trim()) {
-      throw new Error(`Without a build script, ${outputDir}/ must be committed so shipped images match the exact commit.\n\nNext: commit the built output, or rerun with --build-script <name>.`);
-    }
-  }
-
-  const config: StaticSiteConfig = { outputDir: outputDir!, buildScript, spa };
-  const targets = [...Object.keys(staticDeploymentFileTemplates(config)), ...(spa ? ["scripts/static-server.ts"] : [])];
-  const conflicts: string[] = [];
-  for (const name of targets) if (await Bun.file(join(root, name)).exists()) conflicts.push(name);
-  if (conflicts.length > 0) {
-    throw new Error(`Static setup would generate ${conflicts.join(", ")}, which already exist and may package or run something else.\n\nNext: remove or rename them, then run bun ship:setup again.`);
-  }
-  return config;
-}
-
 async function serverDeploymentInputs(): Promise<DeploymentDecision> {
   const packageJson = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as { scripts?: Record<string, unknown> };
   const dockerfileExists = await Bun.file(join(root, "Dockerfile")).exists();
@@ -992,7 +435,6 @@ const SHIP_SCRIPTS = {
   "ship:webhook": "bun scripts/ship.ts --webhook",
 };
 
-
 // After generating deployment files interactively, offer to commit and push
 // them in the same run so setup continues without a manual rerun. Returns
 // true when the files are committed. A project with no origin yet cannot be
@@ -1012,6 +454,24 @@ async function offerGeneratedCommit(files: string[]): Promise<boolean> {
   await run(["git", "push"], { inherit: true, allowFailure: true });
   log.success("Committed and pushed deployment files");
   return true;
+}
+
+export function repositoryFromRemote(remote: string): string {
+  const match = /github\.com[/:]([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(remote);
+  if (!match) throw new Error("origin must be a GitHub repository");
+  return match[1];
+}
+
+// Infer safe defaults from owned project files. Interactive server setup still
+// previews these values before changing Caddy, systemd, or server config.
+export function setupDomain(explicit: string | undefined, configured: string | undefined, inferred: string | undefined): string | undefined {
+  return explicit ?? configured ?? inferred;
+}
+
+export function domainFromProject(packageName: unknown, compose: string): string | undefined {
+  if (typeof packageName === "string" && DOMAIN.test(packageName)) return packageName;
+  const siteUrlDomain = /^\s*(?:-\s*)?SITE_URL(?:=|:\s*)["']?https:\/\/([^/:\s"']+)/m.exec(compose)?.[1]?.toLowerCase();
+  return siteUrlDomain && DOMAIN.test(siteUrlDomain) ? siteUrlDomain : undefined;
 }
 
 // ── Repository facts ───────────────────────────────────────────────────
@@ -1088,162 +548,78 @@ async function resolveDomain(current?: ClientConfig): Promise<string> {
   return answer;
 }
 
-// A local .env holds exactly what must never reach a repository, and the next
-// step of this plan pushes. Templates gitignore it, but an adopted project may
-// not, so the pathspec keeps it out of the index no matter what git thinks.
-// glob magic on purpose: without it git matches the pathspec with slashes
-// fair game, so ":(exclude)*.env.*" also drops src/schema.env.ts and
-// src/config.env.json out of the commit. With it, "**/" walks directories and
-// "*" stops at the separator, so only real dotenv basenames match.
-const ENV_EXCLUDES = [":(exclude,glob)**/.env", ":(exclude,glob)**/.env.*"];
-const ENV_GLOBS = [":(glob)**/.env", ":(glob)**/.env.*"];
-// The three conventional names for the file that lists the variables and none
-// of their values.
-const ENV_EXAMPLE_NAMES = [".env.example", ".env.sample", ".env.template"];
-const ENV_EXAMPLE_GLOBS = ENV_EXAMPLE_NAMES.map((name) => `:(glob)**/${name}`);
-
-function isEnvExample(path: string): boolean {
-  return ENV_EXAMPLE_NAMES.some((name) => path === name || path.endsWith(`/${name}`));
+export function supportsTerminalColor(env: NodeJS.ProcessEnv = process.env, isTTY = Boolean(process.stdout.isTTY)): boolean {
+  return isTTY && !("NO_COLOR" in env) && env.TERM !== "dumb";
 }
 
-async function untrackedEnvFiles(): Promise<string[]> {
-  const listed = await run(["git", "ls-files", "--others", "--exclude-standard", "--", ...ENV_GLOBS], { allowFailure: true });
-  return listed.stdout.split("\n").filter(Boolean).filter((path) => !isEnvExample(path));
+const accent = (value: string) => supportsTerminalColor()
+  ? `\x1b[38;5;208m${value}\x1b[0m`
+  : value;
+
+export function isAgentExecution(env: NodeJS.ProcessEnv = process.env, stdinTTY = Boolean(process.stdin.isTTY), stdoutTTY = Boolean(process.stdout.isTTY)): boolean {
+  return !stdinTTY || !stdoutTTY || env.PI_CODING_AGENT === "true" || env.CLAUDECODE === "1"
+    || Object.keys(env).some((key) => /^(?:CODEX_|CURSOR_AGENT|AIDER_)/.test(key));
 }
 
-// The example files document the variable names and hold none of the values,
-// so they ride along after the blanket exclude took them out.
-async function addEnvExamples(): Promise<void> {
-  const listed = await run(["git", "ls-files", "--others", "--modified", "--exclude-standard", "--", ...ENV_EXAMPLE_GLOBS], { allowFailure: true });
-  const examples = [...new Set(listed.stdout.split("\n").filter(Boolean))];
-  if (examples.length > 0) await run(["git", "add", "--", ...examples], { allowFailure: true });
+export function shouldAnimateProgress(agentExecution: boolean, stdoutTTY: boolean): boolean {
+  return !agentExecution && stdoutTTY;
 }
 
-// The first commit belongs to the user, so create-shibumi never makes one;
-// approving the plan is where the user makes it.
-async function commitEverything(message: string): Promise<boolean> {
-  const secrets = await untrackedEnvFiles();
-  await run(["git", "add", "-A", "--", ".", ...ENV_EXCLUDES]);
-  await addEnvExamples();
-  if ((await run(["git", "diff", "--cached", "--quiet"], { allowFailure: true })).exitCode === 0) return false;
-  const commit = await run(["git", "commit", "-m", message], { inherit: true, allowFailure: true });
-  if (commit.exitCode !== 0) throw new Error("git commit failed.\n\nNext: fix the git error above (identity, hooks), then run bun ship:setup.");
-  log.success(`Committed: ${message}`);
-  if (secrets.length > 0) {
-    log.warn(`Left ${secrets.join(", ")} out of the commit.\nNext: add ${secrets.length === 1 ? "it" : "them"} to .gitignore, and set production values with bun ship:env set KEY=VALUE.`);
+type ShipSpinner = {
+  start(message?: string): void;
+  message(message?: string): void;
+  stop(message?: string, code?: number): void;
+};
+
+function spinner(): ShipSpinner {
+  if (shouldAnimateProgress(agentRun, Boolean(process.stdout.isTTY))) {
+    // Clack 1.x split error stops into error(); 0.7 (pinned by older installers)
+    // only has stop(message, code). Support both at runtime.
+    const animated = animatedSpinner() as ShipSpinner & { error?: (message?: string) => void };
+    return {
+      start: (message) => animated.start(message),
+      message: (message) => animated.message(message),
+      stop: (message, code) => code && typeof animated.error === "function"
+        ? animated.error(message)
+        : animated.stop(message, code),
+    };
   }
-  return true;
+  const write = (message?: string, error = false) => {
+    if (message) (error ? process.stderr : process.stdout).write(`${message}\n`);
+  };
+  return {
+    start: (message) => write(message),
+    message: (message) => write(message),
+    stop: (message, code) => write(message, Boolean(code)),
+  };
 }
 
-// A repository with history gets a path-scoped commit instead, so unrelated
-// work in progress is never swept into a deployment commit.
-const DEPLOYMENT_FILES = ["Dockerfile", "compose.yaml", "compose.yml", ".dockerignore", "scripts/static-server.ts", "package.json", "bun.lock"];
-
-async function commitDeploymentFiles(): Promise<boolean> {
-  const present: string[] = [];
-  for (const file of DEPLOYMENT_FILES) if (await Bun.file(join(root, file)).exists()) present.push(file);
-  if (present.length === 0) return false;
-  await run(["git", "add", "--", ...present]);
-  if ((await run(["git", "diff", "--cached", "--quiet", "--", ...present], { allowFailure: true })).exitCode === 0) return false;
-  const commit = await run(["git", "commit", "--only", "-m", "Add deployment configuration", "--", ...present], { inherit: true, allowFailure: true });
-  if (commit.exitCode !== 0) throw new Error("git commit failed.\n\nNext: fix the git error above (identity, hooks), then run bun ship:setup.");
-  log.success("Committed deployment configuration");
-  return true;
+export function formatDuration(milliseconds: number): string {
+  const seconds = Math.max(1, Math.round(milliseconds / 1_000));
+  if (seconds < 60) return `${seconds} second${seconds === 1 ? "" : "s"}`;
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  return `${minutes} minute${minutes === 1 ? "" : "s"}${remainder ? ` ${remainder} second${remainder === 1 ? "" : "s"}` : ""}`;
 }
 
-// No GitHub origin is not an error: setup offers to create the repository.
-// Private by default; --public opts out. There is no visibility question.
-async function createGitHubRepository(facts: ProjectFacts): Promise<string> {
-  if (!Bun.which("gh")) {
-    throw new Error("Creating the GitHub repository needs the GitHub CLI.\n\nNext: install gh from https://cli.github.com, or add an origin remote yourself, then run bun ship:setup.");
-  }
-  await ensureGitHubAuth();
-  const created = await run([
-    "gh", "repo", "create", facts.name, options.publicRepo ? "--public" : "--private",
-    "--source", ".", "--remote", "origin", "--push",
-  ], { allowFailure: true });
-  if (created.exitCode !== 0) {
-    throw new Error(`${created.stderr.trim() || "gh repo create failed"}\n\nNext: create the repository yourself, add it as origin, then run bun ship:setup.`);
-  }
-  const origin = repositoryFromRemote(await git("remote", "get-url", "origin"));
-  log.success(`Created ${options.publicRepo ? "public" : "private"} repo ${origin} and pushed ${facts.branch}`);
-  return origin;
+export function latestDeployDuration(history: HistoryEntry[]): number | undefined {
+  return [...history].reverse().find((entry) => entry.kind === "webhook" && entry.state === "succeeded"
+    && Number.isInteger(entry.durationMs) && entry.durationMs! > 0)?.durationMs;
 }
 
-async function githubOwner(): Promise<string | undefined> {
-  if (!Bun.which("gh")) return undefined;
-  const login = await run(["gh", "api", "user", "--jq", ".login"], { allowFailure: true });
-  return login.exitCode === 0 && login.stdout.trim() ? login.stdout.trim() : undefined;
+async function approve(message: string): Promise<boolean> {
+  if (options.yes || agentRun) return true;
+  const accepted = await confirm({ message, initialValue: true });
+  return !isCancel(accepted) && accepted;
 }
 
-// One rendered block instead of six questions. Every line names something
-// the single "Run setup?" confirm authorises.
-export function setupPlanLines(input: {
-  target: string;
-  domain: string;
-  branch: string;
-  newRepository?: string;
-  visibility: "private" | "public";
-  generate?: string;
-  commit: boolean;
-  trigger: "ship" | "github-push";
-}): string[] {
-  return [
-    ...(input.generate ? [input.generate] : []),
-    ...(input.newRepository ? [`Create ${input.visibility} repo ${input.newRepository}, push ${input.branch}`] : []),
-    `Connect to ${input.target}, save target for this project`,
-    "Install or upgrade shibumi-server (sudo password once)",
-    `Register ${input.domain}`,
-    ...(input.commit ? ["Commit and push deployment files"] : []),
-    `Deploys run on: ${input.trigger === "github-push" ? `git push origin ${input.branch}` : "bun ship"}`,
-  ];
+function explain(title: string, message: string): void {
+  log.info(`${title}\n${message}`);
 }
 
-async function inferredProject() {
-  const packageJson = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as { name?: unknown; version?: unknown; scripts?: Record<string, unknown> };
-  const repository = repositoryFromRemote(await git("remote", "get-url", "origin"));
-  const branch = await git("branch", "--show-current");
-  if (!branch) throw new Error("ship requires a named Git branch");
-  const tracked = (await git("ls-files")).split("\n").filter(Boolean);
-  if (composeCandidates(tracked).length === 0) throw new Error(missingComposeMessage(branch, await otherWorktreeCompose()));
-  const composeFile = composeFileFromTracked(tracked);
-  const compose = await readFile(join(root, composeFile), "utf8");
-  const domain = domainFromProject(packageJson.name, compose);
-  const service = /^services:\s*\n\s{2}([A-Za-z0-9_.-]+):/m.exec(compose)?.[1] ?? "web";
-  const healthPath = /https?:\/\/(?:127\.0\.0\.1|localhost):\d+(\/[^\s"'\\]*)/.exec(compose)?.[1] ?? "/healthz";
-  return { packageJson, repository, branch, domain, composeFile, service, healthPath };
-}
+let sshControlDirectory: string | undefined;
 
-// Treat downloaded and committed JSON as untrusted input. Derived fields must
-// agree with the domain before any value reaches GitHub, Git, or SSH.
-export function validateConfig(value: unknown): ClientConfig {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("shibumi-server.json must be an object");
-  const config = value as Partial<ClientConfig>;
-  if (config.version !== 1 || config.provider !== "shibumi-server" || typeof config.domain !== "string" || !DOMAIN.test(config.domain)
-    || typeof config.appId !== "string" || config.appId !== appIdForDomain(config.domain)
-    || typeof config.repository !== "string" || !/^github:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(config.repository)
-    || typeof config.branch !== "string" || !/^[A-Za-z0-9._/-]+$/.test(config.branch)
-    || typeof config.webhookUrl !== "string" || config.webhookUrl !== `https://${config.domain}/hooks/github/${config.appId}`
-    || typeof config.service !== "string" || typeof config.port !== "number" || !Number.isInteger(config.port) || config.port < 1024 || config.port > 65_535
-    || typeof config.healthPath !== "string" || typeof config.cutoverRequired !== "boolean"
-    || (config.deploymentMode !== undefined && config.deploymentMode !== "build" && config.deploymentMode !== "prebuilt")
-    || (config.trigger !== undefined && config.trigger !== "ship" && config.trigger !== "github-push")
-    || (config.platform !== undefined && !/^linux\/(?:arm64|amd64)$/.test(config.platform))
-    || (config.deploymentMode === "prebuilt" && config.platform === undefined)
-    || !config.server || typeof config.server.hostname !== "string") {
-    throw new Error("shibumi-server.json is invalid");
-  }
-  return { ...config, deploymentMode: config.deploymentMode ?? "build", trigger: config.trigger ?? "ship" } as ClientConfig;
-}
-
-async function readConfig(): Promise<ClientConfig | undefined> {
-  try {
-    return validateConfig(JSON.parse(await readFile(configPath, "utf8")));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-}
+let sshControlTarget: string | undefined;
 
 // Read legacy project-local targets, then migrate them into machine-local
 // client settings instead of committed shibumi-server.json.
@@ -1417,6 +793,17 @@ async function remoteSetup(target: string, domain: string): Promise<ClientConfig
   log.success(`Found ${domain} on ${serverHostname}`);
   log.success("Wrote shibumi-server.json");
   return config;
+}
+
+async function projectTarget(config: ClientConfig): Promise<string> {
+  const target = await configuredSshTarget(config.server.hostname) ?? await requestSshTarget(config.server.hostname);
+  if (!target) throw new Error("SSH server is required");
+  await rememberSshTarget(config.server.hostname, target);
+  return target;
+}
+
+export function shouldTriggerRedeploy(trigger: ClientConfig["trigger"], ahead: number): boolean {
+  return trigger === "ship" || ahead === 0;
 }
 
 interface GitHubWebhook { id: number; active: boolean; needsRepair: boolean }
@@ -1612,6 +999,231 @@ async function runWebhook(): Promise<void> {
   }
 }
 
+const setupFiles = ["package.json", "bun.lock", "scripts/ship.ts", "shibumi-server.json"];
+
+type SetupCommit = "none" | "committed" | "declined";
+
+async function offerSetupCommit(config: ClientConfig): Promise<SetupCommit> {
+  const changed: string[] = [];
+  for (const file of setupFiles) {
+    const status = await run(["git", "status", "--porcelain", "--", file]);
+    if (status.stdout.trim()) changed.push(file);
+  }
+  if (changed.length === 0) return "none";
+  const updateOnly = changed.length === 1 && changed[0] === "scripts/ship.ts";
+  if (await githubBranchIsProtected(config)) {
+    log.warn(`Branch ${config.branch} is protected. Ship will not commit setup changes directly.\nNext: git switch -c shibumi/setup, commit the Shibumi files, then open a pull request.`);
+    return "declined";
+  }
+  const trackedConfig = (await run(["git", "ls-files", "--error-unmatch", "shibumi-server.json"], { allowFailure: true })).exitCode === 0;
+  if (!await approvePlanned(updateOnly ? "Commit ship client update now?" : "Commit deployment setup now?")) return "declined";
+  await run(["git", "add", "--", ...changed]);
+  await run(["git", "commit", "--only", "-m", trackedConfig ? "Update Shibumi deployment" : "Add Shibumi deployment", "--", ...changed], { inherit: true });
+  log.success(updateOnly ? "Committed ship client update" : "Committed Shibumi deployment setup");
+  return "committed";
+}
+
+export function protectedPushBlocked(value: unknown, login?: string, admin = false): boolean | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const protection = value as {
+    enforce_admins?: { enabled?: unknown };
+    required_pull_request_reviews?: {
+      bypass_pull_request_allowances?: { users?: Array<{ login?: unknown }> };
+    } | null;
+  };
+  const reviews = protection.required_pull_request_reviews;
+  if (!reviews) return false;
+  const bypassed = login && reviews.bypass_pull_request_allowances?.users
+    ?.some((user) => user.login === login);
+  if (bypassed || (admin && protection.enforce_admins?.enabled === false)) return false;
+  return true;
+}
+
+const branchProtection = new Map<string, boolean | undefined>();
+
+async function githubBranchIsProtected(config: ClientConfig): Promise<boolean> {
+  const repository = config.repository.slice("github:".length);
+  const key = `${repository}#${config.branch}`;
+  if (!branchProtection.has(key)) {
+    const endpoint = `repos/${repository}/branches/${encodeURIComponent(config.branch)}/protection`;
+    try {
+      if (Bun.which("gh")) {
+        const details = await run(["gh", "api", endpoint], { allowFailure: true });
+        if (details.exitCode === 0) {
+          const protection: unknown = JSON.parse(details.stdout);
+          if (protectedPushBlocked(protection) === false) branchProtection.set(key, false);
+          else {
+            const [viewer, repo] = await Promise.all([
+              run(["gh", "api", "user", "--jq", ".login"], { allowFailure: true }),
+              run(["gh", "api", `repos/${repository}`, "--jq", ".permissions.admin"], { allowFailure: true }),
+            ]);
+            branchProtection.set(key, protectedPushBlocked(
+              protection,
+              viewer.exitCode === 0 ? viewer.stdout.trim() : undefined,
+              repo.exitCode === 0 && repo.stdout.trim() === "true",
+            ));
+          }
+        }
+      }
+      if (!branchProtection.has(key)) {
+        const response = await fetch(`https://api.github.com/${endpoint}`, {
+          headers: { Accept: "application/vnd.github+json", "User-Agent": "shibumi-ship" },
+          signal: AbortSignal.timeout(5_000),
+        });
+        branchProtection.set(key, response.status === 404 ? false : response.ok ? protectedPushBlocked(await response.json()) : undefined);
+      }
+    } catch {
+      branchProtection.set(key, undefined);
+    }
+  }
+  return branchProtection.get(key) === true;
+}
+
+// A local .env holds exactly what must never reach a repository, and the next
+// step of this plan pushes. Templates gitignore it, but an adopted project may
+// not, so the pathspec keeps it out of the index no matter what git thinks.
+// glob magic on purpose: without it git matches the pathspec with slashes
+// fair game, so ":(exclude)*.env.*" also drops src/schema.env.ts and
+// src/config.env.json out of the commit. With it, "**/" walks directories and
+// "*" stops at the separator, so only real dotenv basenames match.
+const ENV_EXCLUDES = [":(exclude,glob)**/.env", ":(exclude,glob)**/.env.*"];
+
+const ENV_GLOBS = [":(glob)**/.env", ":(glob)**/.env.*"];
+
+// The three conventional names for the file that lists the variables and none
+// of their values.
+const ENV_EXAMPLE_NAMES = [".env.example", ".env.sample", ".env.template"];
+
+const ENV_EXAMPLE_GLOBS = ENV_EXAMPLE_NAMES.map((name) => `:(glob)**/${name}`);
+
+function isEnvExample(path: string): boolean {
+  return ENV_EXAMPLE_NAMES.some((name) => path === name || path.endsWith(`/${name}`));
+}
+
+async function untrackedEnvFiles(): Promise<string[]> {
+  const listed = await run(["git", "ls-files", "--others", "--exclude-standard", "--", ...ENV_GLOBS], { allowFailure: true });
+  return listed.stdout.split("\n").filter(Boolean).filter((path) => !isEnvExample(path));
+}
+
+// The example files document the variable names and hold none of the values,
+// so they ride along after the blanket exclude took them out.
+async function addEnvExamples(): Promise<void> {
+  const listed = await run(["git", "ls-files", "--others", "--modified", "--exclude-standard", "--", ...ENV_EXAMPLE_GLOBS], { allowFailure: true });
+  const examples = [...new Set(listed.stdout.split("\n").filter(Boolean))];
+  if (examples.length > 0) await run(["git", "add", "--", ...examples], { allowFailure: true });
+}
+
+// The first commit belongs to the user, so create-shibumi never makes one;
+// approving the plan is where the user makes it.
+async function commitEverything(message: string): Promise<boolean> {
+  const secrets = await untrackedEnvFiles();
+  await run(["git", "add", "-A", "--", ".", ...ENV_EXCLUDES]);
+  await addEnvExamples();
+  if ((await run(["git", "diff", "--cached", "--quiet"], { allowFailure: true })).exitCode === 0) return false;
+  const commit = await run(["git", "commit", "-m", message], { inherit: true, allowFailure: true });
+  if (commit.exitCode !== 0) throw new Error("git commit failed.\n\nNext: fix the git error above (identity, hooks), then run bun ship:setup.");
+  log.success(`Committed: ${message}`);
+  if (secrets.length > 0) {
+    log.warn(`Left ${secrets.join(", ")} out of the commit.\nNext: add ${secrets.length === 1 ? "it" : "them"} to .gitignore, and set production values with bun ship:env set KEY=VALUE.`);
+  }
+  return true;
+}
+
+// A repository with history gets a path-scoped commit instead, so unrelated
+// work in progress is never swept into a deployment commit.
+const DEPLOYMENT_FILES = ["Dockerfile", "compose.yaml", "compose.yml", ".dockerignore", "scripts/static-server.ts", "package.json", "bun.lock"];
+
+async function commitDeploymentFiles(): Promise<boolean> {
+  const present: string[] = [];
+  for (const file of DEPLOYMENT_FILES) if (await Bun.file(join(root, file)).exists()) present.push(file);
+  if (present.length === 0) return false;
+  await run(["git", "add", "--", ...present]);
+  if ((await run(["git", "diff", "--cached", "--quiet", "--", ...present], { allowFailure: true })).exitCode === 0) return false;
+  const commit = await run(["git", "commit", "--only", "-m", "Add deployment configuration", "--", ...present], { inherit: true, allowFailure: true });
+  if (commit.exitCode !== 0) throw new Error("git commit failed.\n\nNext: fix the git error above (identity, hooks), then run bun ship:setup.");
+  log.success("Committed deployment configuration");
+  return true;
+}
+
+// No GitHub origin is not an error: setup offers to create the repository.
+// Private by default; --public opts out. There is no visibility question.
+async function createGitHubRepository(facts: ProjectFacts): Promise<string> {
+  if (!Bun.which("gh")) {
+    throw new Error("Creating the GitHub repository needs the GitHub CLI.\n\nNext: install gh from https://cli.github.com, or add an origin remote yourself, then run bun ship:setup.");
+  }
+  await ensureGitHubAuth();
+  const created = await run([
+    "gh", "repo", "create", facts.name, options.publicRepo ? "--public" : "--private",
+    "--source", ".", "--remote", "origin", "--push",
+  ], { allowFailure: true });
+  if (created.exitCode !== 0) {
+    throw new Error(`${created.stderr.trim() || "gh repo create failed"}\n\nNext: create the repository yourself, add it as origin, then run bun ship:setup.`);
+  }
+  const origin = repositoryFromRemote(await git("remote", "get-url", "origin"));
+  log.success(`Created ${options.publicRepo ? "public" : "private"} repo ${origin} and pushed ${facts.branch}`);
+  return origin;
+}
+
+async function githubOwner(): Promise<string | undefined> {
+  if (!Bun.which("gh")) return undefined;
+  const login = await run(["gh", "api", "user", "--jq", ".login"], { allowFailure: true });
+  return login.exitCode === 0 && login.stdout.trim() ? login.stdout.trim() : undefined;
+}
+
+function planSetup(): boolean {
+  return !options.interactive && !options.yes && !agentRun
+    && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
+}
+
+// Setup asks two questions, shows the plan, and runs it on one confirm. That
+// confirm answers exactly the steps the plan enumerated and nothing else:
+// anything the plan never named keeps asking for itself, including the GitHub
+// sign-in (it opens a browser) and the Caddy cutover (it moves public
+// traffic). `--setup --interactive` restores the per-step gates.
+let planApproved = false;
+
+async function approvePlanned(message: string): Promise<boolean> {
+  return planApproved ? true : approve(message);
+}
+
+// One rendered block instead of six questions. Every line names something
+// the single "Run setup?" confirm authorises.
+export function setupPlanLines(input: {
+  target: string;
+  domain: string;
+  branch: string;
+  newRepository?: string;
+  visibility: "private" | "public";
+  generate?: string;
+  commit: boolean;
+  trigger: "ship" | "github-push";
+}): string[] {
+  return [
+    ...(input.generate ? [input.generate] : []),
+    ...(input.newRepository ? [`Create ${input.visibility} repo ${input.newRepository}, push ${input.branch}`] : []),
+    `Connect to ${input.target}, save target for this project`,
+    "Install or upgrade shibumi-server (sudo password once)",
+    `Register ${input.domain}`,
+    ...(input.commit ? ["Commit and push deployment files"] : []),
+    `Deploys run on: ${input.trigger === "github-push" ? `git push origin ${input.branch}` : "bun ship"}`,
+  ];
+}
+
+async function inferredProject() {
+  const packageJson = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as { name?: unknown; version?: unknown; scripts?: Record<string, unknown> };
+  const repository = repositoryFromRemote(await git("remote", "get-url", "origin"));
+  const branch = await git("branch", "--show-current");
+  if (!branch) throw new Error("ship requires a named Git branch");
+  const tracked = (await git("ls-files")).split("\n").filter(Boolean);
+  if (composeCandidates(tracked).length === 0) throw new Error(missingComposeMessage(branch, await otherWorktreeCompose()));
+  const composeFile = composeFileFromTracked(tracked);
+  const compose = await readFile(join(root, composeFile), "utf8");
+  const domain = domainFromProject(packageJson.name, compose);
+  const service = /^services:\s*\n\s{2}([A-Za-z0-9_.-]+):/m.exec(compose)?.[1] ?? "web";
+  const healthPath = /https?:\/\/(?:127\.0\.0\.1|localhost):\d+(\/[^\s"'\\]*)/.exec(compose)?.[1] ?? "/healthz";
+  return { packageJson, repository, branch, domain, composeFile, service, healthPath };
+}
+
 interface SetupResult {
   config: ClientConfig;
   target: string;
@@ -1718,93 +1330,27 @@ async function pushSetupCommit(branch: string): Promise<void> {
   log.success(`Pushed ${branch} to origin`);
 }
 
-// Refuse ambiguous deploys: wrong origin, wrong branch, dirty work, or remote
-// work not present locally. Run project-owned checks before every deployment.
-async function preflight(config: ClientConfig): Promise<number> {
-  const project = await inferredProject();
-  if (`github:${project.repository}` !== config.repository) throw new Error(`origin does not match ${config.repository}`);
-  if (project.branch !== config.branch) throw new Error(`current branch must be ${config.branch}`);
-  const status = await git("status", "--short");
-  if (status) {
-    const canPrompt = !options.yes && !agentRun && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
-    if (!canPrompt) {
-      throw new Error(`Ship paused: working tree has uncommitted changes.\n\n${status}\n\nNext: commit or stash these changes, then run bun ship.`);
-    }
-    const rawPorcelain = (await run(["git", "status", "--porcelain", "-z"])).stdout;
-    const entries = rawPorcelain.split("\0").filter(Boolean);
-    const stageable: string[] = [];
-    const skippedEnv: string[] = [];
-    let hasUntracked = false;
-    for (let i = 0; i < entries.length; i += 1) {
-      const entry = entries[i];
-      const xy = entry.slice(0, 2);
-      const path = entry.slice(3);
-      if (xy.startsWith("R") || xy.startsWith("C")) i += 1;
-      const base = path.split("/").pop() ?? path;
-      if (/^\.env(?:\.|$)/.test(base) && !/^\.env\.(?:example|sample)$/.test(base)) {
-        skippedEnv.push(path);
-        continue;
-      }
-      if (xy === "??") hasUntracked = true;
-      stageable.push(path);
-    }
-    log.warn(`Working tree has uncommitted changes:\n${status}`);
-    if (skippedEnv.length > 0) {
-      log.warn(`Skipping local env file(s) so secrets are never committed: ${skippedEnv.join(", ")}`);
-    }
-    if (stageable.length === 0) {
-      throw new Error("Only local env files are uncommitted. Add them to .gitignore, then run bun ship.");
-    }
-    const commitNow = await confirm({
-      message: "Commit these changes and ship?",
-      initialValue: !hasUntracked,
-    });
-    if (isCancel(commitNow) || !commitNow) {
-      throw new Error(`Ship paused: working tree has uncommitted changes.\n\nNext: commit or stash these changes, then run bun ship.`);
-    }
-    const message = await text({
-      message: "Commit message",
-      placeholder: "Update app",
-      validate: (value) => (value?.trim() ? undefined : "Enter a commit message"),
-    });
-    if (isCancel(message)) {
-      throw new Error("Ship cancelled.");
-    }
-    await run(["git", "add", "--", ...stageable]);
-    await run(["git", "commit", "-m", message.trim()]);
-    log.success(`Committed ${stageable.length} file${stageable.length === 1 ? "" : "s"}`);
-  }
+export function stripDockerDesktopLinks(value: string): string {
+  return value.split(/\r?\n/).filter((line) => !/docker-desktop:\/\//i.test(line)).join("\n");
+}
 
-  const progress = spinner();
-  progress.start(`Fetching origin/${config.branch}`);
-  await run(["git", "fetch", "origin", config.branch]);
-  const counts = (await git("rev-list", "--left-right", "--count", `HEAD...origin/${config.branch}`)).split(/\s+/).map(Number);
-  if (counts[1] > 0) {
-    progress.stop("Branch is behind or diverged", 1);
-    throw new Error(`pull origin/${config.branch} before shipping`);
+export function dockerCredentialHelpers(value: unknown): string[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  const config = value as Record<string, unknown>;
+  const helpers = new Set<string>();
+  if (typeof config.credsStore === "string" && config.credsStore) helpers.add(config.credsStore);
+  if (config.credHelpers && typeof config.credHelpers === "object" && !Array.isArray(config.credHelpers)) {
+    for (const helper of Object.values(config.credHelpers)) if (typeof helper === "string" && helper) helpers.add(helper);
   }
-  if (counts[0] > 0 && await githubBranchIsProtected(config)) {
-    progress.stop(`${config.branch} is protected`, 1);
-    throw new Error(`Ship cannot push ${counts[0]} local commit${counts[0] === 1 ? "" : "s"} directly to protected branch ${config.branch}.\n\nNext: push a feature branch, merge its pull request, update local ${config.branch}, then run bun ship.`);
-  }
-  progress.stop(counts[0] > 0
-    ? `${counts[0]} commit${counts[0] === 1 ? "" : "s"} ready to push`
-    : "Current commit already pushed and ready to deploy");
+  return [...helpers];
+}
 
-  const scripts = project.packageJson.scripts ?? {};
-  for (const name of ["test", "check"]) {
-    if (typeof scripts[name] !== "string") continue;
-    const check = spinner();
-    check.start(`Running bun run ${name}`);
-    const result = await run(["bun", "run", name], { allowFailure: true });
-    if (result.exitCode !== 0) {
-      check.stop(`${name} failed`, 1);
-      process.stderr.write(result.stderr || result.stdout);
-      throw new Error(`bun run ${name} failed`);
-    }
-    check.stop(`${name} passed`);
-  }
-  return counts[0];
+export function removeDockerCredentialHelper(value: Record<string, unknown>, helper: string): void {
+  if (value.credsStore === helper) delete value.credsStore;
+  if (!value.credHelpers || typeof value.credHelpers !== "object" || Array.isArray(value.credHelpers)) return;
+  const helpers = value.credHelpers as Record<string, unknown>;
+  for (const [registry, configured] of Object.entries(helpers)) if (configured === helper) delete helpers[registry];
+  if (Object.keys(helpers).length === 0) delete value.credHelpers;
 }
 
 export function prebuiltImage(appId: string, commit: string): string {
@@ -1990,6 +1536,391 @@ async function buildAndUpload(config: ClientConfig, target: string, commit: stri
   }
 }
 
+// Run argument arrays directly. Avoiding a shell keeps repository and SSH input
+// from becoming executable command text.
+async function run(args: string[], options: {
+  input?: string;
+  inputFile?: string;
+  cwd?: string;
+  inherit?: boolean;
+  allowFailure?: boolean;
+} = {}): Promise<Result> {
+  const inherit = options.inherit ?? false;
+  const child = Bun.spawn(args, {
+    cwd: options.cwd ?? root,
+    stdin: options.inputFile ? Bun.file(options.inputFile) : options.input === undefined ? (inherit ? "inherit" : "ignore") : "pipe",
+    stdout: inherit ? "inherit" : "pipe",
+    stderr: inherit ? "inherit" : "pipe",
+  });
+  if (options.input !== undefined) {
+    if (!child.stdin || typeof child.stdin === "number") throw new Error("cannot open command input");
+    child.stdin.write(options.input);
+    child.stdin.end();
+  }
+  const [exitCode, stdout, stderr] = await Promise.all([
+    child.exited,
+    inherit ? Promise.resolve("") : new Response(child.stdout).text(),
+    inherit ? Promise.resolve("") : new Response(child.stderr).text(),
+  ]);
+  if (exitCode !== 0 && !options.allowFailure) throw new Error(stripDockerDesktopLinks(stderr).trim() || `${args[0]} exited with ${exitCode}`);
+  return { exitCode, stdout, stderr };
+}
+
+async function git(...args: string[]): Promise<string> {
+  return (await run(["git", ...args])).stdout.trim();
+}
+
+// ── Static output shipping ─────────────────────────────────────────────
+// Static params live as labels in the committed compose file, so they ride
+// the git archive into every build context and survive the server-downloaded
+// shibumi-server.json rewrite. Builds always run on the user's machine (their
+// toolchain: Ruby, Node, anything); the image never contains a build stage.
+
+const STATIC_OUTPUT_DIRS = ["dist", "public", "build", "out", "_site"];
+
+const BUSYBOX_IMAGE = "busybox:1.37-musl@sha256:fc6dddc4c44b1bfe37f41cae8e67d1693828e8f42a91862816d7953e2c9d3f23";
+
+const STATIC_SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+
+const BUILD_SCRIPT_NAME = /^[A-Za-z0-9][A-Za-z0-9:_-]*$/;
+
+export function staticOutputDirProblem(value: string): string | undefined {
+  if (!value) return "output directory is required";
+  if (value.startsWith("/") || value.includes("\\") || /^[A-Za-z]:/.test(value)) return `output directory must be relative to the project root, got ${value}`;
+  const segments = value.split("/");
+  if (segments.some((segment) => !STATIC_SEGMENT.test(segment) || segment.endsWith(".") || segment === ".." )) {
+    return `output directory segments must be plain names (letters, digits, ".", "_", "-"), got ${value}`;
+  }
+  return undefined;
+}
+
+// Walk the first service's labels block structurally instead of regex-scanning
+// raw YAML, so label-shaped text inside block scalars or other services can
+// never masquerade as static configuration.
+export function staticConfigFromCompose(compose: string): StaticSiteConfig | undefined {
+  const values: Record<string, string> = {};
+  let inServices = false;
+  let serviceCount = 0;
+  let inLabels = false;
+  for (const line of compose.split("\n")) {
+    if (/^\S/.test(line)) {
+      inServices = /^services:\s*$/.test(line);
+      inLabels = false;
+      continue;
+    }
+    if (!inServices) continue;
+    if (/^ {2}\S/.test(line)) {
+      serviceCount += 1;
+      inLabels = false;
+      continue;
+    }
+    if (serviceCount !== 1) continue;
+    if (/^ {4}labels:\s*$/.test(line)) {
+      inLabels = true;
+      continue;
+    }
+    if (/^ {4}\S/.test(line)) {
+      inLabels = false;
+      continue;
+    }
+    if (!inLabels) continue;
+    const match = /^ {6}dev\.shibumistack\.static\.(output|build|spa): "?([^"]*)"?\s*$/.exec(line);
+    if (match) values[match[1]!] = match[2]!;
+  }
+  if (values.output === undefined) return undefined;
+  const problem = staticOutputDirProblem(values.output);
+  if (problem) throw new Error(`compose static labels are invalid: ${problem}`);
+  if (values.build !== undefined && !BUILD_SCRIPT_NAME.test(values.build)) throw new Error("compose static build label must be a package.json script name");
+  return { outputDir: values.output, buildScript: values.build || undefined, spa: values.spa === "true" };
+}
+
+export function staticHttpdConf(has404: boolean): string {
+  return [
+    ...(has404 ? ["E404:404.html"] : []),
+    "I:index.html",
+    ".md:text/plain",
+    ".txt:text/plain",
+    ".json:application/json",
+    ".xml:application/xml",
+    ".svg:image/svg+xml",
+    ".webp:image/webp",
+    ".avif:image/avif",
+    ".woff2:font/woff2",
+    ".m4a:audio/mp4",
+    "",
+  ].join("\n");
+}
+
+// SPA fallback needs unknown paths answered with index.html and status 200,
+// which BusyBox httpd cannot do; those sites get a small owned Bun server.
+export function staticServerSource(outputDir: string): string {
+  return `// Owned static file server for SPA fallback, generated by ship:setup.
+// Serves ${JSON.stringify(outputDir)} and answers unknown paths with index.html (200).
+import { join, normalize } from "node:path";
+
+const ROOT = ${JSON.stringify(`/www`)};
+const server = Bun.serve({
+  port: 9001,
+  async fetch(request) {
+    if (request.method !== "GET" && request.method !== "HEAD") return new Response("Not found", { status: 404 });
+    let pathname;
+    try {
+      pathname = decodeURIComponent(new URL(request.url).pathname);
+    } catch {
+      return new Response("Bad request", { status: 400 });
+    }
+    const safe = normalize(pathname).replaceAll("\\\\", "/");
+    if (safe.includes("..")) return new Response("Not found", { status: 404 });
+    const candidate = safe.endsWith("/") ? join(ROOT, safe, "index.html") : join(ROOT, safe);
+    if (!candidate.startsWith(ROOT)) return new Response("Not found", { status: 404 });
+    const file = Bun.file(candidate);
+    if (await file.exists()) return new Response(file);
+    return new Response(Bun.file(join(ROOT, "index.html")));
+  },
+});
+console.log(\`Serving \${ROOT} on http://localhost:\${server.port}\`);
+process.on("SIGTERM", () => { void server.stop().then(() => process.exit(0)); });
+process.on("SIGINT", () => { void server.stop().then(() => process.exit(0)); });
+`;
+}
+
+export function staticComposeLabels(config: StaticSiteConfig): string {
+  return [
+    `      dev.shibumistack.static.output: ${JSON.stringify(config.outputDir)}`,
+    ...(config.buildScript ? [`      dev.shibumistack.static.build: ${JSON.stringify(config.buildScript)}`] : []),
+    `      dev.shibumistack.static.spa: "${config.spa}"`,
+  ].join("\n");
+}
+
+export function staticDeploymentFileTemplates(config: StaticSiteConfig): Record<string, string> {
+  const dockerfile = config.spa
+    ? `FROM oven/bun:alpine
+WORKDIR /app
+COPY ${config.outputDir} /www
+COPY scripts/static-server.ts ./static-server.ts
+USER bun
+EXPOSE 9001
+CMD ["bun", "static-server.ts"]
+`
+    : `FROM ${BUSYBOX_IMAGE} AS busybox
+
+FROM scratch
+COPY --from=busybox /bin/busybox /busybox
+COPY --chown=65534:65534 ${config.outputDir} /www
+USER 65534:65534
+EXPOSE 9001
+ENTRYPOINT ["/busybox", "httpd", "-f", "-p", "9001", "-h", "/www", "-c", "/www/httpd.conf"]
+`;
+  const healthcheck = config.spa
+    ? `["CMD", "bun", "-e", "fetch('http://127.0.0.1:9001/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]`
+    : `["CMD", "/busybox", "wget", "-q", "-T", "5", "-O", "/dev/null", "http://127.0.0.1:9001/"]`;
+  return {
+    Dockerfile: dockerfile,
+    "compose.yaml": `services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:\${SHIBUMI_PORT:-9001}:9001"
+    labels:
+${staticComposeLabels(config)}
+    restart: unless-stopped
+    healthcheck:
+      test: ${healthcheck}
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+`,
+    ".dockerignore": config.spa
+      ? `*\n!${config.outputDir}\n!scripts\nscripts/*\n!scripts/static-server.ts\n`
+      : `*\n!${config.outputDir}\n`,
+  };
+}
+
+// Runs inside the clean git-archive build context so the image only ever
+// contains output derived from the exact committed tree.
+export async function prepareStaticContext(context: string, config: StaticSiteConfig, execute: (args: string[], cwd: string) => Promise<Result>): Promise<void> {
+  const problem = staticOutputDirProblem(config.outputDir);
+  if (problem) throw new Error(problem);
+  const contextReal = await realpath(context);
+  const outputPath = resolve(contextReal, config.outputDir);
+
+  if (config.buildScript) {
+    if (!BUILD_SCRIPT_NAME.test(config.buildScript)) throw new Error("build script must be a package.json script name");
+    const packageJson = JSON.parse(await readFile(join(contextReal, "package.json"), "utf8")) as { scripts?: Record<string, unknown>; dependencies?: object; devDependencies?: object };
+    if (typeof packageJson.scripts?.[config.buildScript] !== "string") {
+      throw new Error(`package.json has no "${config.buildScript}" script.\n\nNext: restore the build script or run bun ship:setup again.`);
+    }
+    if (packageJson.dependencies || packageJson.devDependencies) {
+      const frozen = await Bun.file(join(contextReal, "bun.lock")).exists();
+      const install = await execute(frozen ? ["bun", "install", "--frozen-lockfile"] : ["bun", "install"], contextReal);
+      if (install.exitCode !== 0) throw new Error(`dependency install failed in the clean build context.\n\nNext: verify bun install succeeds from a fresh clone, then run bun ship.\n${install.stderr.trim()}`);
+    }
+    const build = await execute(["bun", "run", "--", config.buildScript], contextReal);
+    if (build.exitCode !== 0) throw new Error(`static build failed in the clean build context.\n\nNext: verify bun run ${config.buildScript} succeeds from a fresh clone, then run bun ship.\n${build.stderr.trim()}`);
+  }
+
+  // Ancestors must be real directories: a committed symlink such as
+  // dist -> /etc would otherwise resolve outside the clean context.
+  let walk = contextReal;
+  for (const segment of config.outputDir.split("/")) {
+    walk = join(walk, segment);
+    const entry = await lstat(walk).catch(() => undefined);
+    if (!entry) {
+      throw new Error(config.buildScript
+        ? `static output ${config.outputDir}/ is missing after the build.\n\nNext: verify the build writes ${config.outputDir}/, or run bun ship:setup with the correct --output-dir.`
+        : `static output ${config.outputDir}/ is not in the commit.\n\nNext: commit the built output, or run bun ship:setup with a --build-script.`);
+    }
+    if (entry.isSymbolicLink() || !entry.isDirectory()) throw new Error(`static output path ${config.outputDir} contains a symlink or non-directory at ${walk}.\n\nNext: use a real directory, then run bun ship.`);
+  }
+  if (await realpath(outputPath) !== outputPath || !outputPath.startsWith(contextReal + "/")) {
+    throw new Error("static output directory escapes the project root");
+  }
+
+  const listing = await execute(["find", outputPath, "-type", "l"], contextReal);
+  if (listing.exitCode !== 0) throw new Error(`symlink scan failed for ${config.outputDir}/.\n\nNext: verify the output directory is readable, then run bun ship.`);
+  if (listing.stdout.trim()) throw new Error(`static output contains symlinks, which the image cannot verify:\n${listing.stdout.trim()}\n\nNext: replace symlinks with real files, then run bun ship.`);
+  if (!await Bun.file(join(outputPath, "index.html")).exists()) {
+    throw new Error(`static output ${config.outputDir}/ has no index.html.\n\nNext: verify the build output, then run bun ship.`);
+  }
+  if (!config.spa) {
+    const has404 = await Bun.file(join(outputPath, "404.html")).exists();
+    await writeFile(join(outputPath, "httpd.conf"), staticHttpdConf(has404), { mode: 0o644 });
+  }
+}
+
+// Everything that can refuse the deployment runs here, before the plan is
+// rendered: a bad output directory, a missing build script, uncommitted output
+// with no build, or files that would be overwritten.
+async function staticDeploymentInputs(): Promise<StaticSiteConfig> {
+  const scripts = ((await Bun.file(join(root, "package.json")).json().catch(() => ({}))) as { scripts?: Record<string, unknown> }).scripts;
+  let buildScript = options.buildScript;
+  if (buildScript && typeof scripts?.[buildScript] !== "string") {
+    throw new Error(`package.json has no "${buildScript}" script.\n\nNext: add it (for example "build": "jekyll build"), then run bun ship:setup again.`);
+  }
+  if (!buildScript && typeof scripts?.build === "string") buildScript = "build";
+
+  let outputDir = options.outputDir;
+  if (!outputDir) {
+    const detected: string[] = [];
+    for (const candidate of STATIC_OUTPUT_DIRS) {
+      if ((await stat(join(root, candidate)).catch(() => undefined))?.isDirectory()) detected.push(candidate);
+    }
+    if (agentRun || options.yes) {
+      if (detected.length === 1) outputDir = detected[0];
+      else throw new Error(`Static output directory could not be inferred.\n\nAgent: ask user which directory the build writes (${STATIC_OUTPUT_DIRS.join(", ")}, or custom), then run bun ship:setup -y --static --output-dir <dir>.`);
+    } else {
+      const answer = await text({
+        message: "Which directory holds the built site?",
+        placeholder: detected[0] ?? "dist",
+        defaultValue: detected[0] ?? "",
+        validate: (value) => value ? staticOutputDirProblem(value) : "Enter the build output directory",
+      });
+      if (isCancel(answer)) throw new Error("setup cancelled");
+      outputDir = answer;
+    }
+  }
+  const problem = staticOutputDirProblem(outputDir!);
+  if (problem) throw new Error(problem);
+
+  let spa = options.spa;
+  if (!spa && !options.noSpa && !agentRun && !options.yes) {
+    const answer = await confirm({ message: "Single-page app? (unknown paths serve index.html)", initialValue: false });
+    if (isCancel(answer)) throw new Error("setup cancelled");
+    spa = answer;
+  }
+
+  if (!buildScript) {
+    const tracked = await run(["git", "ls-files", "--", outputDir!], { allowFailure: true });
+    if (!tracked.stdout.trim()) {
+      throw new Error(`Without a build script, ${outputDir}/ must be committed so shipped images match the exact commit.\n\nNext: commit the built output, or rerun with --build-script <name>.`);
+    }
+  }
+
+  const config: StaticSiteConfig = { outputDir: outputDir!, buildScript, spa };
+  const targets = [...Object.keys(staticDeploymentFileTemplates(config)), ...(spa ? ["scripts/static-server.ts"] : [])];
+  const conflicts: string[] = [];
+  for (const name of targets) if (await Bun.file(join(root, name)).exists()) conflicts.push(name);
+  if (conflicts.length > 0) {
+    throw new Error(`Static setup would generate ${conflicts.join(", ")}, which already exist and may package or run something else.\n\nNext: remove or rename them, then run bun ship:setup again.`);
+  }
+  return config;
+}
+
+export function parseShipArgs(args: string[]): ShipOptions {
+  const parsed: ShipOptions = { setup: false, update: false, rollback: false, logs: false, status: false, dev: false, webhook: false, off: false, rebuild: false, yes: false, interactive: false, publicRepo: false, staticSite: false, spa: false };
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === "--") continue;
+    if (argument === "--setup") parsed.setup = true;
+    else if (argument === "--update") parsed.update = true;
+    else if (argument === "--rollback") parsed.rollback = true;
+    else if (argument === "--logs") parsed.logs = true;
+    else if (argument === "--status") parsed.status = true;
+    else if (argument === "--dev") parsed.dev = true;
+    else if (argument === "--webhook") parsed.webhook = true;
+    else if (argument === "--off") parsed.off = true;
+    else if (argument === "--rebuild") parsed.rebuild = true;
+    else if (argument === "--yes" || argument === "-y") parsed.yes = true;
+    else if (argument === "--interactive") parsed.interactive = true;
+    else if (argument === "--public") parsed.publicRepo = true;
+    else if (argument === "--static") parsed.staticSite = true;
+    else if (argument === "--spa") parsed.spa = true;
+    else if (argument === "--no-spa") parsed.noSpa = true;
+    else if (argument === "--runtime") parsed.runtime = true;
+    else if (argument === "-f" || argument === "--follow") parsed.follow = true;
+    else if (argument === "--tail") {
+      const value = args[index + 1];
+      if (!value || !/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 2_000) {
+        throw new Error("--tail must be an integer between 1 and 2000");
+      }
+      parsed.tail = Number(value);
+      index += 1;
+    }
+    else if (argument === "--server" || argument === "--domain" || argument === "--output-dir" || argument === "--build-script") {
+      const value = args[index + 1];
+      if (!value || value.startsWith("-")) throw new Error(`${argument} requires a value`);
+      if (argument === "--server") parsed.server = value;
+      else if (argument === "--domain") parsed.domain = value;
+      else if (argument === "--output-dir") parsed.outputDir = value;
+      else parsed.buildScript = value;
+      index += 1;
+    } else throw new Error(`unknown ship option: ${argument}`);
+  }
+  if ([parsed.setup, parsed.update, parsed.rollback, parsed.logs, parsed.status, parsed.dev, parsed.webhook].filter(Boolean).length > 1) throw new Error("choose only one ship action");
+  if (parsed.rebuild && (parsed.setup || parsed.update || parsed.rollback || parsed.logs || parsed.status || parsed.dev || parsed.webhook)) throw new Error("--rebuild applies only to shipping");
+  if (parsed.off && !parsed.webhook) throw new Error("--off requires --webhook");
+  if ((parsed.runtime || parsed.follow || parsed.tail !== undefined) && !parsed.logs) throw new Error("--runtime, --follow, and --tail require --logs");
+  if ((parsed.follow || parsed.tail !== undefined) && !parsed.runtime) throw new Error("--follow and --tail require --runtime");
+  if (parsed.interactive && !parsed.setup) throw new Error("--interactive requires --setup");
+  if (parsed.publicRepo && !parsed.setup) throw new Error("--public requires --setup");
+  if (parsed.interactive && parsed.yes) throw new Error("--interactive and --yes are mutually exclusive");
+  if (parsed.spa && parsed.noSpa) throw new Error("--spa and --no-spa are mutually exclusive");
+  if ((parsed.staticSite || parsed.outputDir || parsed.buildScript || parsed.spa || parsed.noSpa) && !parsed.setup) throw new Error("--static, --output-dir, --build-script, and --spa require --setup");
+  if ((parsed.outputDir || parsed.buildScript || parsed.spa || parsed.noSpa) && !parsed.staticSite) throw new Error("--output-dir, --build-script, and --spa require --static");
+  if (parsed.outputDir) {
+    const problem = staticOutputDirProblem(parsed.outputDir);
+    if (problem) throw new Error(problem);
+  }
+  if (parsed.buildScript && !/^[A-Za-z0-9][A-Za-z0-9:_-]*$/.test(parsed.buildScript)) throw new Error("--build-script must be a package.json script name");
+  if (parsed.server && !SSH_TARGET.test(parsed.server)) throw new Error("--server must be an SSH host or user@host without spaces");
+  if (parsed.domain && !DOMAIN.test(parsed.domain)) throw new Error("--domain must be a lowercase public hostname");
+  return parsed;
+}
+
+export function terminalHistory(entries: HistoryEntry[], commit: string): HistoryEntry | undefined {
+  return entries.findLast((entry) => entry.commit === commit && ["succeeded", "failed"].includes(entry.state ?? ""));
+}
+
+export function canFollowDeployment(status: Pick<DeployStatus, "commit" | "state"> | undefined, commit: string): boolean {
+  return status?.commit === commit && ["accepted", "running", "succeeded"].includes(status.state ?? "");
+}
+
 async function estimatedDeployDuration(config: ClientConfig, target: string): Promise<number | undefined> {
   const result = await ssh(target, [
     "env", "SHIBUMI_SKIP_UPDATE_CHECK=1", SERVER_CLI, "history", config.appId, "--json",
@@ -2110,13 +2041,6 @@ async function completeCutover(config: ClientConfig, target: string): Promise<bo
   return true;
 }
 
-async function projectTarget(config: ClientConfig): Promise<string> {
-  const target = await configuredSshTarget(config.server.hostname) ?? await requestSshTarget(config.server.hostname);
-  if (!target) throw new Error("SSH server is required");
-  await rememberSshTarget(config.server.hostname, target);
-  return target;
-}
-
 async function showLogs(): Promise<void> {
   try {
     const config = await readConfig();
@@ -2183,6 +2107,202 @@ async function showStatus(): Promise<void> {
     if (result.exitCode !== 0) throw new Error(result.stderr.trim() || "deployment status is unavailable");
     const status = parseDeployStatus(JSON.parse(result.stdout));
     process.stdout.write(`${deploymentStatusSummary(status, await git("rev-parse", "HEAD"), config)}\n`);
+  } finally {
+    await closeSshControl();
+  }
+}
+
+// Refuse ambiguous deploys: wrong origin, wrong branch, dirty work, or remote
+// work not present locally. Run project-owned checks before every deployment.
+async function preflight(config: ClientConfig): Promise<number> {
+  const project = await inferredProject();
+  if (`github:${project.repository}` !== config.repository) throw new Error(`origin does not match ${config.repository}`);
+  if (project.branch !== config.branch) throw new Error(`current branch must be ${config.branch}`);
+  const status = await git("status", "--short");
+  if (status) {
+    const canPrompt = !options.yes && !agentRun && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
+    if (!canPrompt) {
+      throw new Error(`Ship paused: working tree has uncommitted changes.\n\n${status}\n\nNext: commit or stash these changes, then run bun ship.`);
+    }
+    const rawPorcelain = (await run(["git", "status", "--porcelain", "-z"])).stdout;
+    const entries = rawPorcelain.split("\0").filter(Boolean);
+    const stageable: string[] = [];
+    const skippedEnv: string[] = [];
+    let hasUntracked = false;
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i];
+      const xy = entry.slice(0, 2);
+      const path = entry.slice(3);
+      if (xy.startsWith("R") || xy.startsWith("C")) i += 1;
+      const base = path.split("/").pop() ?? path;
+      if (/^\.env(?:\.|$)/.test(base) && !/^\.env\.(?:example|sample)$/.test(base)) {
+        skippedEnv.push(path);
+        continue;
+      }
+      if (xy === "??") hasUntracked = true;
+      stageable.push(path);
+    }
+    log.warn(`Working tree has uncommitted changes:\n${status}`);
+    if (skippedEnv.length > 0) {
+      log.warn(`Skipping local env file(s) so secrets are never committed: ${skippedEnv.join(", ")}`);
+    }
+    if (stageable.length === 0) {
+      throw new Error("Only local env files are uncommitted. Add them to .gitignore, then run bun ship.");
+    }
+    const commitNow = await confirm({
+      message: "Commit these changes and ship?",
+      initialValue: !hasUntracked,
+    });
+    if (isCancel(commitNow) || !commitNow) {
+      throw new Error(`Ship paused: working tree has uncommitted changes.\n\nNext: commit or stash these changes, then run bun ship.`);
+    }
+    const message = await text({
+      message: "Commit message",
+      placeholder: "Update app",
+      validate: (value) => (value?.trim() ? undefined : "Enter a commit message"),
+    });
+    if (isCancel(message)) {
+      throw new Error("Ship cancelled.");
+    }
+    await run(["git", "add", "--", ...stageable]);
+    await run(["git", "commit", "-m", message.trim()]);
+    log.success(`Committed ${stageable.length} file${stageable.length === 1 ? "" : "s"}`);
+  }
+
+  const progress = spinner();
+  progress.start(`Fetching origin/${config.branch}`);
+  await run(["git", "fetch", "origin", config.branch]);
+  const counts = (await git("rev-list", "--left-right", "--count", `HEAD...origin/${config.branch}`)).split(/\s+/).map(Number);
+  if (counts[1] > 0) {
+    progress.stop("Branch is behind or diverged", 1);
+    throw new Error(`pull origin/${config.branch} before shipping`);
+  }
+  if (counts[0] > 0 && await githubBranchIsProtected(config)) {
+    progress.stop(`${config.branch} is protected`, 1);
+    throw new Error(`Ship cannot push ${counts[0]} local commit${counts[0] === 1 ? "" : "s"} directly to protected branch ${config.branch}.\n\nNext: push a feature branch, merge its pull request, update local ${config.branch}, then run bun ship.`);
+  }
+  progress.stop(counts[0] > 0
+    ? `${counts[0]} commit${counts[0] === 1 ? "" : "s"} ready to push`
+    : "Current commit already pushed and ready to deploy");
+
+  const scripts = project.packageJson.scripts ?? {};
+  for (const name of ["test", "check"]) {
+    if (typeof scripts[name] !== "string") continue;
+    const check = spinner();
+    check.start(`Running bun run ${name}`);
+    const result = await run(["bun", "run", name], { allowFailure: true });
+    if (result.exitCode !== 0) {
+      check.stop(`${name} failed`, 1);
+      process.stderr.write(result.stderr || result.stdout);
+      throw new Error(`bun run ${name} failed`);
+    }
+    check.stop(`${name} passed`);
+  }
+  return counts[0];
+}
+
+async function rollbackShip(): Promise<void> {
+  intro("渋み  ship rollback");
+  try {
+    const config = await readConfig();
+    if (!config) throw new Error("Shibumi setup is missing.\n\nNext: run bun ship:setup.");
+    const target = await projectTarget(config);
+    const status = await ssh(target, [
+      "env", "SHIBUMI_SKIP_UPDATE_CHECK=1", SERVER_CLI, "status", config.appId, "--json",
+    ], { allowFailure: true });
+    if (status.exitCode === 0 && status.stdout.trim() && status.stdout.trim() !== "null") {
+      const current = parseDeployStatus(JSON.parse(status.stdout))!;
+      if (current.state === "accepted" || current.state === "running") {
+        throw new Error(`Deployment ${current.commit?.slice(0, 7) ?? ""} is still ${current.state}.\n\nNext: wait for it to finish, then retry bun ship --rollback.`);
+      }
+    }
+    if (!await approve(`Restore the previous retained image for ${config.domain}?`)) {
+      cancel("Rollback cancelled");
+      return;
+    }
+    const startedAt = Date.now();
+    const progress = spinner();
+    progress.start("Restoring previous image");
+    const rollback = await ssh(target, [
+      "env", "SHIBUMI_SKIP_UPDATE_CHECK=1", SERVER_CLI, "rollback", config.appId, "--yes",
+    ], { allowFailure: true });
+    if (rollback.exitCode !== 0) {
+      progress.stop("Rollback failed", 1);
+      throw new Error(rollback.stderr.trim() || rollback.stdout.trim() || "server rollback failed");
+    }
+    progress.stop(`Rolled back in ${formatDuration(Date.now() - startedAt)}`);
+    outro(`https://${config.domain}`);
+  } finally {
+    await closeSshControl();
+  }
+}
+
+// Setup exits after configuration changes so user can review and commit them.
+// Normal ship reaches push only when configuration is already stable.
+export async function runShip(): Promise<void> {
+  intro("渋み  ship");
+  try {
+    const forceSetup = options.setup;
+    const result = await setup(forceSetup);
+    if (!result) return;
+    // ship:setup already committed and pushed; asking again would prompt
+    // twice and, on a decline, commit without pushing.
+    const setupCommit = result.setupCommit ?? await offerSetupCommit(result.config);
+    if (setupCommit === "declined") {
+      outro(`${accent("Next:")} review and commit Shibumi setup files, then run bun ship.`);
+      return;
+    }
+    const firstRun = forceSetup || result.changed;
+    if (firstRun) {
+      // Setup succeeded with everything committed, so the first deploy is one
+      // Enter away. Offer it here instead of ending on "Next: bun ship".
+      // Only for direct-ship triggers in an interactive run: github-push
+      // deploys on push, and agent runs never reach setup.
+      const shipNow = result.config.trigger === "ship" && !agentRun && process.stdin.isTTY && process.stdout.isTTY
+        ? await confirm({ message: "Ship now?", initialValue: true })
+        : false;
+      if (shipNow !== true || isCancel(shipNow)) {
+        // A commit made just above still has to reach origin; leaving here
+        // must not leave "commit and push" half done.
+        if (setupCommit === "committed") await pushSetupCommit(result.config.branch);
+        outro(result.config.trigger === "github-push"
+          ? `${accent("Next:")} git push origin ${result.config.branch} to deploy`
+          : `${accent("Next:")} bun ship\n      Prefer push-to-deploy? bun ship:webhook`);
+        return;
+      }
+    }
+    const compose = await localBuildFrontend(result.config);
+    const estimateMs = await estimatedDeployDuration(result.config, result.target);
+    const startedAt = Date.now();
+    const ahead = await preflight(result.config);
+    const commit = await git("rev-parse", "HEAD");
+    if (!COMMIT.test(commit)) throw new Error("cannot determine shipped commit");
+    await buildAndUpload(result.config, result.target, commit, compose);
+    if (ahead > 0) await run(["git", "push", "origin", result.config.branch], { inherit: true });
+    if (shouldTriggerRedeploy(result.config.trigger, ahead)) {
+      const redeploy = await ssh(result.target, [
+        "env", "SHIBUMI_SKIP_UPDATE_CHECK=1", SERVER_CLI, "redeploy", result.config.appId, commit,
+      ], { allowFailure: true });
+      if (redeploy.exitCode !== 0) {
+        const current = await ssh(result.target, [
+          "env", "SHIBUMI_SKIP_UPDATE_CHECK=1", SERVER_CLI, "status", result.config.appId, "--commit", commit, "--json",
+        ], { allowFailure: true });
+        const status = current.exitCode === 0 && current.stdout.trim() && current.stdout.trim() !== "null"
+          ? parseDeployStatus(JSON.parse(current.stdout))
+          : undefined;
+        if (!canFollowDeployment(status, commit)) throw new Error(redeploy.stderr.trim() || "redeploy request failed");
+        log.info("Deployment already running for this commit. Following its progress.");
+      }
+    }
+    await followStatus(result.config, result.target, commit, estimateMs);
+    const changed = await completeCutover(result.config, result.target);
+    if (changed) log.info("Updated shibumi-server.json after Caddy cutover");
+    const complete = spinner();
+    complete.start("Finishing ship");
+    complete.stop(`Shipped in ${formatDuration(Date.now() - startedAt)} (--rollback if needed)`);
+    outro(firstRun && result.config.trigger === "ship"
+      ? `Live at https://${result.config.domain}\n      Deploys run on: bun ship. Prefer push-to-deploy? bun ship:webhook`
+      : `https://${result.config.domain}`);
   } finally {
     await closeSshControl();
   }
@@ -2290,108 +2410,68 @@ async function runDev(): Promise<void> {
   process.exitCode = await child.exited;
 }
 
-async function rollbackShip(): Promise<void> {
-  intro("渋み  ship rollback");
+// Manage per-app environment variables on the server (secrets and per-deploy
+// config). Values travel over the existing SSH channel to `shis env`, which
+// persists them server-side and injects them at deploy. Not part of
+// parseShipArgs: `env` has its own positional grammar.
+//
+//   bun ship:env set KEY=VALUE [KEY=VALUE...]   set individual variables
+//   bun ship:env import [file]                  import a .env file (default .env.production)
+//   bun ship:env list                           list variable names (never values)
+//   bun ship:env rm KEY [KEY...]                remove variables
+async function runEnv(args: string[]): Promise<void> {
+  const [sub, ...rest] = args;
+  const config = await readConfig();
+  if (!config) throw new Error("Shibumi setup is missing.\n\nNext: run bun ship:setup.");
+  const base = ["env", "SHIBUMI_SKIP_UPDATE_CHECK=1", SERVER_CLI, "env"];
+  const applyNote = "Redeploy to apply: bun ship.";
   try {
-    const config = await readConfig();
-    if (!config) throw new Error("Shibumi setup is missing.\n\nNext: run bun ship:setup.");
     const target = await projectTarget(config);
-    const status = await ssh(target, [
-      "env", "SHIBUMI_SKIP_UPDATE_CHECK=1", SERVER_CLI, "status", config.appId, "--json",
-    ], { allowFailure: true });
-    if (status.exitCode === 0 && status.stdout.trim() && status.stdout.trim() !== "null") {
-      const current = parseDeployStatus(JSON.parse(status.stdout))!;
-      if (current.state === "accepted" || current.state === "running") {
-        throw new Error(`Deployment ${current.commit?.slice(0, 7) ?? ""} is still ${current.state}.\n\nNext: wait for it to finish, then retry bun ship --rollback.`);
-      }
-    }
-    if (!await approve(`Restore the previous retained image for ${config.domain}?`)) {
-      cancel("Rollback cancelled");
+    if (sub === "list") {
+      const result = await ssh(target, [...base, "list", config.appId], { allowFailure: true });
+      if (result.exitCode !== 0) throw new Error(result.stderr.trim() || "could not list environment variables");
+      process.stdout.write(result.stdout.trim() ? `${result.stdout.trim()}\n` : "No variables set.\n");
       return;
     }
-    const startedAt = Date.now();
-    const progress = spinner();
-    progress.start("Restoring previous image");
-    const rollback = await ssh(target, [
-      "env", "SHIBUMI_SKIP_UPDATE_CHECK=1", SERVER_CLI, "rollback", config.appId, "--yes",
-    ], { allowFailure: true });
-    if (rollback.exitCode !== 0) {
-      progress.stop("Rollback failed", 1);
-      throw new Error(rollback.stderr.trim() || rollback.stdout.trim() || "server rollback failed");
-    }
-    progress.stop(`Rolled back in ${formatDuration(Date.now() - startedAt)}`);
-    outro(`https://${config.domain}`);
-  } finally {
-    await closeSshControl();
-  }
-}
-
-// Setup exits after configuration changes so user can review and commit them.
-// Normal ship reaches push only when configuration is already stable.
-export async function runShip(): Promise<void> {
-  intro("渋み  ship");
-  try {
-    const forceSetup = options.setup;
-    const result = await setup(forceSetup);
-    if (!result) return;
-    // ship:setup already committed and pushed; asking again would prompt
-    // twice and, on a decline, commit without pushing.
-    const setupCommit = result.setupCommit ?? await offerSetupCommit(result.config);
-    if (setupCommit === "declined") {
-      outro(`${accent("Next:")} review and commit Shibumi setup files, then run bun ship.`);
+    if (sub === "rm") {
+      if (rest.length === 0) throw new Error("usage: bun ship:env rm <KEY...>");
+      const result = await ssh(target, [...base, "rm", config.appId, ...rest], { allowFailure: true });
+      if (result.exitCode !== 0) throw new Error(result.stderr.trim() || "could not remove variables");
+      process.stdout.write(`${result.stdout.trim()}\n${applyNote}\n`);
       return;
     }
-    const firstRun = forceSetup || result.changed;
-    if (firstRun) {
-      // Setup succeeded with everything committed, so the first deploy is one
-      // Enter away. Offer it here instead of ending on "Next: bun ship".
-      // Only for direct-ship triggers in an interactive run: github-push
-      // deploys on push, and agent runs never reach setup.
-      const shipNow = result.config.trigger === "ship" && !agentRun && process.stdin.isTTY && process.stdout.isTTY
-        ? await confirm({ message: "Ship now?", initialValue: true })
-        : false;
-      if (shipNow !== true || isCancel(shipNow)) {
-        // A commit made just above still has to reach origin; leaving here
-        // must not leave "commit and push" half done.
-        if (setupCommit === "committed") await pushSetupCommit(result.config.branch);
-        outro(result.config.trigger === "github-push"
-          ? `${accent("Next:")} git push origin ${result.config.branch} to deploy`
-          : `${accent("Next:")} bun ship\n      Prefer push-to-deploy? bun ship:webhook`);
-        return;
+    if (sub === "set" || sub === "import") {
+      let content: string;
+      if (sub === "import") {
+        const file = rest[0] ?? ".env.production";
+        content = await readFile(join(root, file), "utf8").catch(() => {
+          throw new Error(`Cannot read ${file}. Pass a path: bun ship:env import <file>.`);
+        });
+      } else if (rest.length === 0 && !process.stdin.isTTY) {
+        content = await new Response(Bun.stdin.stream()).text();
+        if (!content.trim()) throw new Error("stdin is empty; pass KEY=VALUE pairs or pipe a .env file");
+      } else {
+        if (rest.length === 0) throw new Error("usage: bun ship:env set KEY=VALUE [KEY=VALUE...] (or pipe via stdin)");
+        for (const pair of rest) {
+          if (!/^[A-Z_][A-Z0-9_]*=/.test(pair)) throw new Error(`not KEY=VALUE (KEY must be UPPER_SNAKE): ${pair}`);
+        }
+        content = `${rest.join("\n")}\n`;
       }
-    }
-    const compose = await localBuildFrontend(result.config);
-    const estimateMs = await estimatedDeployDuration(result.config, result.target);
-    const startedAt = Date.now();
-    const ahead = await preflight(result.config);
-    const commit = await git("rev-parse", "HEAD");
-    if (!COMMIT.test(commit)) throw new Error("cannot determine shipped commit");
-    await buildAndUpload(result.config, result.target, commit, compose);
-    if (ahead > 0) await run(["git", "push", "origin", result.config.branch], { inherit: true });
-    if (shouldTriggerRedeploy(result.config.trigger, ahead)) {
-      const redeploy = await ssh(result.target, [
-        "env", "SHIBUMI_SKIP_UPDATE_CHECK=1", SERVER_CLI, "redeploy", result.config.appId, commit,
-      ], { allowFailure: true });
-      if (redeploy.exitCode !== 0) {
-        const current = await ssh(result.target, [
-          "env", "SHIBUMI_SKIP_UPDATE_CHECK=1", SERVER_CLI, "status", result.config.appId, "--commit", commit, "--json",
-        ], { allowFailure: true });
-        const status = current.exitCode === 0 && current.stdout.trim() && current.stdout.trim() !== "null"
-          ? parseDeployStatus(JSON.parse(current.stdout))
-          : undefined;
-        if (!canFollowDeployment(status, commit)) throw new Error(redeploy.stderr.trim() || "redeploy request failed");
-        log.info("Deployment already running for this commit. Following its progress.");
+      // Stage in a 0600 temp file and pipe it over SSH stdin, so values never
+      // appear in the process list on either machine.
+      const dir = await mkdtemp(join(tmpdir(), "shibumi-env-"));
+      const tmp = join(dir, "env");
+      await writeFile(tmp, content, { mode: 0o600 });
+      try {
+        const result = await ssh(target, [...base, "set", config.appId], { inputFile: tmp, allowFailure: true });
+        if (result.exitCode !== 0) throw new Error(result.stderr.trim() || "could not set variables");
+        process.stdout.write(`${result.stdout.trim()}\n${applyNote}\n`);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
       }
+      return;
     }
-    await followStatus(result.config, result.target, commit, estimateMs);
-    const changed = await completeCutover(result.config, result.target);
-    if (changed) log.info("Updated shibumi-server.json after Caddy cutover");
-    const complete = spinner();
-    complete.start("Finishing ship");
-    complete.stop(`Shipped in ${formatDuration(Date.now() - startedAt)} (--rollback if needed)`);
-    outro(firstRun && result.config.trigger === "ship"
-      ? `Live at https://${result.config.domain}\n      Deploys run on: bun ship. Prefer push-to-deploy? bun ship:webhook`
-      : `https://${result.config.domain}`);
+    throw new Error("usage: bun ship:env set KEY=VALUE | import [file] | list | rm <KEY...>");
   } finally {
     await closeSshControl();
   }
@@ -2502,72 +2582,9 @@ async function updateShipClient(): Promise<void> {
   outro("Ship client updated. Review and commit scripts/ship.ts.");
 }
 
-// Manage per-app environment variables on the server (secrets and per-deploy
-// config). Values travel over the existing SSH channel to `shis env`, which
-// persists them server-side and injects them at deploy. Not part of
-// parseShipArgs: `env` has its own positional grammar.
-//
-//   bun ship:env set KEY=VALUE [KEY=VALUE...]   set individual variables
-//   bun ship:env import [file]                  import a .env file (default .env.production)
-//   bun ship:env list                           list variable names (never values)
-//   bun ship:env rm KEY [KEY...]                remove variables
-async function runEnv(args: string[]): Promise<void> {
-  const [sub, ...rest] = args;
-  const config = await readConfig();
-  if (!config) throw new Error("Shibumi setup is missing.\n\nNext: run bun ship:setup.");
-  const base = ["env", "SHIBUMI_SKIP_UPDATE_CHECK=1", SERVER_CLI, "env"];
-  const applyNote = "Redeploy to apply: bun ship.";
-  try {
-    const target = await projectTarget(config);
-    if (sub === "list") {
-      const result = await ssh(target, [...base, "list", config.appId], { allowFailure: true });
-      if (result.exitCode !== 0) throw new Error(result.stderr.trim() || "could not list environment variables");
-      process.stdout.write(result.stdout.trim() ? `${result.stdout.trim()}\n` : "No variables set.\n");
-      return;
-    }
-    if (sub === "rm") {
-      if (rest.length === 0) throw new Error("usage: bun ship:env rm <KEY...>");
-      const result = await ssh(target, [...base, "rm", config.appId, ...rest], { allowFailure: true });
-      if (result.exitCode !== 0) throw new Error(result.stderr.trim() || "could not remove variables");
-      process.stdout.write(`${result.stdout.trim()}\n${applyNote}\n`);
-      return;
-    }
-    if (sub === "set" || sub === "import") {
-      let content: string;
-      if (sub === "import") {
-        const file = rest[0] ?? ".env.production";
-        content = await readFile(join(root, file), "utf8").catch(() => {
-          throw new Error(`Cannot read ${file}. Pass a path: bun ship:env import <file>.`);
-        });
-      } else if (rest.length === 0 && !process.stdin.isTTY) {
-        content = await new Response(Bun.stdin.stream()).text();
-        if (!content.trim()) throw new Error("stdin is empty; pass KEY=VALUE pairs or pipe a .env file");
-      } else {
-        if (rest.length === 0) throw new Error("usage: bun ship:env set KEY=VALUE [KEY=VALUE...] (or pipe via stdin)");
-        for (const pair of rest) {
-          if (!/^[A-Z_][A-Z0-9_]*=/.test(pair)) throw new Error(`not KEY=VALUE (KEY must be UPPER_SNAKE): ${pair}`);
-        }
-        content = `${rest.join("\n")}\n`;
-      }
-      // Stage in a 0600 temp file and pipe it over SSH stdin, so values never
-      // appear in the process list on either machine.
-      const dir = await mkdtemp(join(tmpdir(), "shibumi-env-"));
-      const tmp = join(dir, "env");
-      await writeFile(tmp, content, { mode: 0o600 });
-      try {
-        const result = await ssh(target, [...base, "set", config.appId], { inputFile: tmp, allowFailure: true });
-        if (result.exitCode !== 0) throw new Error(result.stderr.trim() || "could not set variables");
-        process.stdout.write(`${result.stdout.trim()}\n${applyNote}\n`);
-      } finally {
-        await rm(dir, { recursive: true, force: true });
-      }
-      return;
-    }
-    throw new Error("usage: bun ship:env set KEY=VALUE | import [file] | list | rm <KEY...>");
-  } finally {
-    await closeSshControl();
-  }
-}
+let options: ShipOptions = { setup: false, update: false, rollback: false, logs: false, status: false, dev: false, webhook: false, off: false, rebuild: false, yes: false, interactive: false, publicRepo: false, staticSite: false, spa: false };
+
+let agentRun = false;
 
 export function runShipCli(): void {
   const rawArgs = process.argv.slice(2);
